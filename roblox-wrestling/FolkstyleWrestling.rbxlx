@@ -1,0 +1,4717 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="1">
+      <Properties>
+        <string name="Name">Shared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="2">
+        <Properties>
+          <string name="Name">Animator</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Чистая логика анимации одного борца (без Instance): база + клип + плавные переходы.
+-- Используется клиентом (Visuals) и офлайн-стендом для проверки поз.
+
+local Pose = require(script.Parent.Pose)
+local Rig = require(script.Parent.Rig)
+
+local Animator = {}
+Animator.__index = Animator
+
+local BLEND_IN = 0.12
+
+function Animator.new()
+	local self = setmetatable({}, Animator)
+	self.track = nil -- { anim, t0, speed, anchor (CFrame|nil), name, blend }
+	self.snapshot = nil -- поза в момент смены клипа (для плавного перехода)
+	self.snapRoot = nil
+	self.snapT = 0
+	self.snapBlend = BLEND_IN
+	self.pose = nil -- последняя итоговая поза (мировые pos)
+	self.rootCF = nil -- последний визуальный корень
+	self.parts = {} -- последние CFrame частей
+	return self
+end
+
+-- Запустить клип. anchor — CFrame якоря для парной связки (или nil).
+function Animator:Play(name, anim, t0, speed, anchor, now, blend)
+	self:_snap(now, blend)
+	self.track = { name = name, anim = anim, t0 = t0, speed = speed or 1, anchor = anchor }
+end
+
+function Animator:Stop(now, blend)
+	if self.track then
+		self:_snap(now, blend or 0.16)
+		self.track = nil
+	end
+end
+
+function Animator:_snap(now, blend)
+	if self.pose then
+		self.snapshot = Pose.Copy(self.pose)
+		self.snapRoot = self.rootCF
+		self.snapT = now
+		self.snapBlend = blend or BLEND_IN
+	end
+end
+
+function Animator:TrackTime(now)
+	local tr = self.track
+	if not tr then
+		return 0
+	end
+	return (now - tr.t0) * tr.speed
+end
+
+-- Посчитать кадр.
+-- physRootCF — корень из физики (точка на полу), baseLocal — базовая поза (локальная),
+-- feetWorld — {L=, R=} мировые точки ступней от процедурной походки (или nil),
+-- opp — CFrame частей соперника, lookAt — куда смотреть.
+function Animator:Evaluate(now, physRootCF, baseLocal, feetWorld, opp, lookAt)
+	local tr = self.track
+	local rootCF = physRootCF
+	local t = 0
+	if tr then
+		t = (now - tr.t0) * tr.speed
+		local anim = tr.anim
+		if t >= anim.dur and not anim.hold and not tr.anchor then
+			self:Stop(now, 0.16)
+			tr = nil
+		end
+	end
+
+	if tr and tr.anchor then
+		local rs = Pose.Sample(tr.anim, math.min(t, tr.anim.dur), {}, tr.anchor, opp, {})
+		local r = rs.root or Vector3.zero
+		local yaw = rs.yaw or 0
+		rootCF = tr.anchor * CFrame.new(r.X, 0, -r.Z) * CFrame.Angles(0, math.rad(yaw), 0)
+	end
+
+	-- базовая поза в мире
+	local base = Pose.Worldify(Pose.Copy(baseLocal), rootCF, opp)
+	if feetWorld and not (tr and tr.anchor) then
+		base.footL = feetWorld.L
+		base.footR = feetWorld.R
+	end
+
+	local pose = base
+	if tr then
+		local s = Pose.Sample(tr.anim, math.min(t, tr.anim.dur), base, rootCF, opp, {})
+		s.root = nil
+		s.yaw = nil
+		pose = Pose.Blend(base, s, 1)
+	end
+
+	-- плавный переход от снимка
+	if self.snapshot then
+		local a = (now - self.snapT) / self.snapBlend
+		if a >= 1 then
+			self.snapshot = nil
+		else
+			a = Pose.Ease("inout", math.clamp(a, 0, 1))
+			pose = Pose.Blend(self.snapshot, pose, a)
+			if self.snapRoot then
+				rootCF = self.snapRoot:Lerp(rootCF, a)
+			end
+		end
+	end
+
+	self.pose = pose
+	self.rootCF = rootCF
+	Rig.Solve(rootCF, pose, self.parts, lookAt)
+	return self.parts, rootCF, t
+end
+
+return Animator
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="3">
+        <Properties>
+          <string name="Name">Anims</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Библиотека анимаций (ключевые кадры для процедурного рига).
+-- V(x, y, f): x вправо, y вверх, f вперёд — относительно корня борца (точка на полу между ног).
+-- AT(part, x, y, z, fb): точка на части тела СОПЕРНИКА в её локальных осях Roblox
+--   (Y — вдоль кости вверх, -Z — «лицо» части, +Z — спина/задняя сторона). fb — запасная точка.
+-- В парных связках root/yaw — положение корня относительно «якоря» (корня атакующего в начале).
+
+local Pose = require(script.Parent.Pose)
+local Moves = require(script.Parent.Moves)
+
+local V = Vector3.new
+local function AT(part, x, y, z, fb)
+	return { part = part, o = V(x, y, z), fb = fb }
+end
+
+local function merge(...)
+	local r = {}
+	for i = 1, select("#", ...) do
+		local t = select(i, ...)
+		if t then
+			for k, v in pairs(t) do
+				r[k] = v
+			end
+		end
+	end
+	return r
+end
+
+local Anims = {}
+Anims.Free = {}
+Anims.Seq = {}
+
+------------------------------------------------------------------------------------------
+-- Опорные позы
+------------------------------------------------------------------------------------------
+local P = {}
+Anims.Poses = P
+
+P.Stance = Pose.Stance()
+
+-- Партер, нижний (на коленях и руках)
+P.Bottom = {
+	hip = V(0, 1.72, -0.7), hipRot = V(80, 0, 0), chest = V(-2, 0, 0), head = V(-55, 0, 0), look = 0,
+	footL = V(-0.45, 0.42, -2.0), footR = V(0.45, 0.42, -2.0),
+	footLRot = V(75, 0, 0), footRRot = V(75, 0, 0),
+	kneeL = V(-0.1, -1, 0.3), kneeR = V(0.1, -1, 0.3),
+	handL = V(-0.7, 0.27, 1.05), handR = V(0.7, 0.27, 1.05),
+	elbowL = V(-0.6, 0, -1), elbowR = V(0.6, 0, -1),
+}
+
+-- Партер, верхний — сбоку справа от нижнего (нижний у него слева), рука вокруг пояса
+P.Top = {
+	hip = V(-0.05, 1.62, -0.15), hipRot = V(22, 30, -16), chest = V(30, 12, -18), head = V(-35, 20, 0), look = 0,
+	footL = V(-0.7, 0.35, -1.3), footR = V(0.55, 0.3, -0.1),
+	footLRot = V(70, 0, 0), footRRot = V(0, 10, 0),
+	kneeL = V(-0.2, -0.85, 1), kneeR = V(0.45, 0, 1),
+	handL = AT("Pelvis", -0.62, 0.15, -0.5, V(-1.7, 1.4, 0)),
+	handR = AT("LowerArmR", 0, 0.3, 0.1, V(-1.0, 0.9, 1.3)),
+	elbowL = V(-0.4, -0.6, -1), elbowR = V(0.8, -0.6, -0.4),
+}
+
+-- Контактные позы проходов (атакующий)
+P.SingleContact = {
+	hip = V(-0.3, 1.38, 0.35), hipRot = V(38, 0, 0), chest = V(8, -5, 0), head = V(-42, 8, 0), look = 0.15,
+	footR = V(0.35, 0.33, -0.3), kneeR = V(0.1, -0.7, 1), footRRot = V(70, 0, 0),
+	footL = V(-0.8, 0.3, -1.2), kneeL = V(-0.4, -0.2, 1), footLRot = V(0, 20, 0),
+	handL = AT("UpperLegR", 0.15, -0.55, 0.42, V(-0.6, 1.3, 1.5)),
+	handR = AT("UpperLegR", -0.2, -0.2, 0.42, V(-0.1, 1.5, 1.6)),
+	elbowL = V(-1, -0.4, -0.2), elbowR = V(0.7, -0.8, -0.2),
+}
+
+P.DoubleContact = {
+	hip = V(0.15, 1.32, 0.4), hipRot = V(40, 0, 0), chest = V(10, 0, 8), head = V(-45, -10, 10), look = 0.1,
+	footR = V(0.4, 0.33, -0.3), kneeR = V(0.1, -0.7, 1), footRRot = V(70, 0, 0),
+	footL = V(-0.7, 0.3, -1.3), kneeL = V(-0.4, -0.2, 1), footLRot = V(0, 20, 0),
+	handL = AT("UpperLegR", 0.1, -0.5, 0.42, V(-0.7, 1.2, 1.6)),
+	handR = AT("UpperLegL", -0.1, -0.5, 0.42, V(0.7, 1.2, 1.6)),
+	elbowL = V(-1, -0.2, 0), elbowR = V(1, -0.2, 0),
+}
+
+P.HighCrotchContact = {
+	hip = V(-0.55, 1.42, 0.3), hipRot = V(36, -10, 0), chest = V(10, -8, -10), head = V(-40, 15, -8), look = 0.1,
+	footR = V(0.2, 0.33, -0.25), kneeR = V(0, -0.7, 1), footRRot = V(70, 0, 0),
+	footL = V(-0.95, 0.3, -1.2), kneeL = V(-0.4, -0.2, 1), footLRot = V(0, 20, 0),
+	handR = AT("UpperLegR", -0.38, 0.25, 0.1, V(-0.3, 2.0, 1.7)),
+	handL = AT("UpperLegR", 0.2, -0.55, 0.42, V(-1.0, 1.3, 1.5)),
+	elbowL = V(-1, -0.3, -0.2), elbowR = V(0.8, -0.6, -0.4),
+}
+
+-- Защитник в контакте (ноги стоят, руки на спине атакующего)
+P.DefCaught = {
+	hip = V(0, 2.3, -0.15), hipRot = V(12, 0, 0), chest = V(22, 0, 0), head = V(-25, 0, 0), look = 0,
+	footL = V(-0.6, 0.3, -0.25), footR = V(0.55, 0.3, 0.35),
+	handL = AT("Torso", -0.45, 0.3, 0.55, V(-0.5, 2.0, 1.4)),
+	handR = AT("Torso", 0.45, 0.3, 0.55, V(0.5, 2.0, 1.4)),
+	elbowL = V(-1, 0.2, -0.2), elbowR = V(1, 0.2, -0.2),
+}
+
+P.SprawlFull = {
+	hip = V(0, 1.05, -1.5), hipRot = V(72, 0, 0), chest = V(8, 0, 0), head = V(-60, 0, 0), look = 0.3,
+	footL = V(-0.65, 0.24, -3.45), footR = V(0.65, 0.24, -3.35),
+	footLRot = V(70, 0, 0), footRRot = V(70, 0, 0),
+	kneeL = V(-0.2, -1, 0), kneeR = V(0.2, -1, 0),
+	handL = V(-0.75, 0.9, 0.9), handR = V(0.75, 0.9, 0.9),
+	elbowL = V(-1, 0, -0.5), elbowR = V(1, 0, -0.5),
+}
+
+P.DownblockFull = {
+	hip = V(0, 1.85, -0.55), hipRot = V(35, 0, 0), chest = V(25, 0, 0), head = V(-35, 0, 0), look = 0.4,
+	footL = V(-0.8, 0.3, -0.95), footR = V(0.6, 0.3, 0.05),
+	handL = V(-0.45, 1.55, 1.45), handR = V(0.45, 1.55, 1.45),
+	elbowL = V(-1, 0.3, -0.3), elbowR = V(1, 0.3, -0.3),
+}
+
+------------------------------------------------------------------------------------------
+-- Одиночные действия (корень двигает контроллер)
+------------------------------------------------------------------------------------------
+local function shot(name, windupPose, contactPose)
+	local m = Moves.Shots[name]
+	local w, c = m.windup, m.windup + m.shoot
+	Anims.Free[name] = Pose.Compile({
+		frames = {
+			{ t = 0 },
+			merge(windupPose, { t = w, e = "out" }),
+			merge(contactPose, { t = c, e = "snap" }),
+			merge(contactPose, { t = c + 0.8, e = "lin" }),
+		},
+		hold = true,
+	})
+end
+
+shot("SingleLeg", {
+	hip = V(-0.1, 1.72, 0.05), hipRot = V(32, 8, 0), chest = V(10, -6, 0), head = V(-40, 0, 0),
+	handL = V(-0.55, 2.25, 1.35), handR = V(0.35, 2.15, 1.45),
+	footL = V(-0.75, 0.3, -0.6), footR = V(0.5, 0.3, 0.65), kneeL = V(-0.5, 0, 1), kneeR = V(0.4, 0, 1),
+}, P.SingleContact)
+
+shot("DoubleLeg", {
+	hip = V(0, 1.62, 0.05), hipRot = V(35, 6, 0), chest = V(8, -4, 0), head = V(-45, 0, 0),
+	handL = V(-0.6, 2.1, 1.3), handR = V(0.6, 2.1, 1.3),
+	footL = V(-0.8, 0.3, -0.55), footR = V(0.6, 0.3, 0.6), kneeL = V(-0.5, 0, 1), kneeR = V(0.4, 0, 1),
+}, P.DoubleContact)
+
+shot("HighCrotch", {
+	hip = V(-0.15, 1.72, 0.05), hipRot = V(30, 10, 0), chest = V(10, -6, -6), head = V(-40, 8, 0),
+	handL = V(-0.6, 2.3, 1.3), handR = V(0.2, 2.4, 1.6),
+	footL = V(-0.8, 0.3, -0.6), footR = V(0.45, 0.3, 0.65), kneeL = V(-0.5, 0, 1), kneeR = V(0.4, 0, 1),
+}, P.HighCrotchContact)
+
+Anims.Free.Sprawl = Pose.Compile({
+	frames = {
+		{ t = 0 },
+		merge(P.SprawlFull, { t = 0.12, e = "snap" }),
+		merge(P.SprawlFull, { t = 0.46, e = "lin" }),
+		{ t = 0.72, e = "inout",
+			hip = Pose.BASE, hipRot = Pose.BASE, chest = Pose.BASE, head = Pose.BASE, look = Pose.BASE,
+			footL = Pose.BASE, footR = Pose.BASE, footLRot = Pose.BASE, footRRot = Pose.BASE,
+			kneeL = Pose.BASE, kneeR = Pose.BASE, handL = Pose.BASE, handR = Pose.BASE,
+			elbowL = Pose.BASE, elbowR = Pose.BASE },
+	},
+})
+
+local function backToBase(t, keys)
+	local f = { t = t, e = "inout" }
+	for _, k in ipairs(keys) do
+		f[k] = Pose.BASE
+	end
+	return f
+end
+local ALL = { "hip", "hipRot", "chest", "head", "look", "footL", "footR", "footLRot", "footRRot",
+	"kneeL", "kneeR", "handL", "handR", "elbowL", "elbowR" }
+Anims.ALL_KEYS = ALL
+
+Anims.Free.Downblock = Pose.Compile({
+	frames = {
+		{ t = 0 },
+		merge(P.DownblockFull, { t = 0.08, e = "snap" }),
+		merge(P.DownblockFull, { t = 0.3, e = "lin" }),
+		backToBase(0.48, ALL),
+	},
+})
+
+-- Хендфайт
+Anims.Free.Reach = Pose.Compile({
+	frames = {
+		{ t = 0 },
+		{ t = 0.1, e = "out", chest = V(16, -14, 0), hip = V(0, 2.3, 0.05),
+			handR = V(0.4, 3.3, 2.1), elbowR = V(1, -0.4, -0.4) },
+		{ t = 0.24, e = "snap", chest = V(18, -18, 0), hip = V(0, 2.3, 0.18),
+			handR = AT("Head", 0.05, -0.45, 0.45, V(0.3, 3.4, 2.7)), elbowR = V(1, -0.2, -0.4) },
+		{ t = 0.34, e = "lin" },
+	},
+})
+
+Anims.Free.Parry = Pose.Compile({
+	frames = {
+		{ t = 0 },
+		{ t = 0.07, e = "out", handL = V(-0.15, 3.05, 2.15), chest = V(14, -2, 0) },
+		{ t = 0.17, e = "snap", handL = V(-1.1, 2.5, 1.5), chest = V(14, -16, 0) },
+		backToBase(0.26, { "handL", "chest" }),
+	},
+})
+
+Anims.Free.Snap = Pose.Compile({
+	frames = {
+		{ t = 0 },
+		{ t = 0.12, e = "out", hip = V(0, 2.25, -0.1), chest = V(20, -16, 0),
+			handR = AT("Head", 0.05, -0.45, 0.45, V(0.3, 3.3, 2.5)), handL = V(-0.4, 2.7, 1.7) },
+		{ t = 0.26, e = "snap", hip = V(0, 1.95, -0.5), chest = V(32, -8, 0),
+			handR = V(0.25, 1.75, 1.25), handL = V(-0.35, 1.95, 1.35) },
+		backToBase(0.42, { "hip", "chest", "handR", "handL" }),
+	},
+})
+
+Anims.Free.Snapped = Pose.Compile({
+	frames = {
+		{ t = 0 },
+		{ t = 0.12, e = "snap", hip = V(0, 1.95, 0.3), hipRot = V(32, 0, 0), chest = V(45, 0, 0),
+			head = V(10, 0, 0), look = 0,
+			handL = V(-0.7, 0.4, 1.7), handR = V(0.7, 0.4, 1.7), footR = V(0.55, 0.3, 0.95) },
+		{ t = 0.5, e = "lin" },
+		backToBase(0.75, { "hip", "hipRot", "chest", "head", "look", "handL", "handR", "footR" }),
+	},
+})
+
+Anims.Free.Clear = Pose.Compile({
+	frames = {
+		{ t = 0 },
+		{ t = 0.12, e = "out", chest = V(14, -20, 0),
+			handL = AT("LowerArmR", 0, 0, 0, V(-0.1, 3.2, 2.1)) },
+		{ t = 0.22, e = "snap", chest = V(12, 6, 0), handL = V(-1.05, 3.1, 1.55) },
+		backToBase(0.3, { "chest", "handL" }),
+	},
+})
+
+Anims.Free.Stunned = Pose.Compile({
+	frames = {
+		{ t = 0 },
+		{ t = 0.1, e = "snap", handL = V(-1.15, 2.6, 0.9), handR = V(1.15, 2.6, 0.9),
+			chest = V(2, -9, 0), hip = V(0, 2.38, -0.35) },
+		backToBase(0.4, { "handL", "handR", "chest", "hip" }),
+	},
+})
+
+Anims.Free.Whiff = Pose.Compile({
+	frames = {
+		{ t = 0 },
+		{ t = 0.16, e = "out", hip = V(0, 1.0, 0.45), hipRot = V(62, 0, 0), chest = V(14, 0, 0),
+			head = V(-50, 0, 0), look = 0,
+			handL = V(-0.65, 0.28, 1.65), handR = V(0.65, 0.28, 1.65),
+			footL = V(-0.6, 0.35, -1.5), footR = V(0.45, 0.35, -1.3),
+			kneeL = V(-0.1, -1, 0.4), kneeR = V(0.1, -1, 0.4),
+			footLRot = V(70, 0, 0), footRRot = V(70, 0, 0) },
+		{ t = 0.42, e = "lin" },
+		backToBase(0.8, ALL),
+	},
+})
+
+------------------------------------------------------------------------------------------
+-- Парные связки
+------------------------------------------------------------------------------------------
+local function R(x, f, yaw)
+	return { root = V(x, 0, f), yaw = yaw }
+end
+local function finalOf(seqName, role)
+	local fo = Moves.Sequences[seqName].final[role]
+	return R(fo[1], fo[2], fo[3])
+end
+local function seq(name, A, D)
+	Anims.Seq[name] = {
+		A = Pose.Compile({ frames = A, hold = true }),
+		D = Pose.Compile({ frames = D, hold = true }),
+	}
+end
+local function F(t, e, ...)
+	local f = merge(...)
+	f.t = t
+	f.e = e
+	return f
+end
+
+local dD = Moves.Sequences.TD_Double.dDist
+seq("TD_Double", {
+	F(0, nil, R(0, 0, 0), P.DoubleContact),
+	F(0.35, "inout", R(0, 0.55, 0), P.DoubleContact, {
+		hip = V(0.1, 1.6, 0.35), hipRot = V(35, 0, 0),
+		footR = V(0.45, 0.3, 0.45), kneeR = V(0.2, 0, 1), footRRot = V(0, 0, 0),
+		footL = V(-0.65, 0.3, -0.8) }),
+	F(0.75, "in", R(0, 1.0, 0), P.DoubleContact, {
+		hip = V(0.1, 1.22, 0.55), hipRot = V(58, 0, 0), chest = V(8, 0, 0), head = V(-45, 0, 0),
+		footR = V(0.45, 0.33, -0.65), kneeR = V(0.1, -0.7, 1), footRRot = V(70, 0, 0),
+		footL = V(-0.6, 0.33, -1.05), kneeL = V(-0.2, -0.7, 1), footLRot = V(70, 0, 0) }),
+	F(1.1, "inout", R(-0.15, 1.45, 300), P.Top, {
+		hip = V(-0.1, 1.4, 0.0), handL = V(-1.4, 1.2, 0.4), handR = V(-0.8, 1.0, 1.2) }),
+	F(1.5, "inout", finalOf("TD_Double", "A"), P.Top),
+}, {
+	F(0, nil, R(0, dD, 180), P.DefCaught),
+	F(0.35, "inout", R(0, dD + 0.4, 180), P.DefCaught, {
+		hip = V(0, 2.45, -0.45), hipRot = V(-12, 0, 0), chest = V(12, 0, 0), head = V(-10, 0, 0),
+		footL = V(-0.3, 0.6, 0.25), footR = V(0.3, 0.6, 0.3) }),
+	F(0.75, "in", R(0, dD + 1.05, 180), {
+		hip = V(0, 0.62, -0.55), hipRot = V(-78, 0, 0), chest = V(-6, 0, 0), head = V(25, 0, 0), look = 0,
+		footL = V(-0.35, 1.45, 0.75), footR = V(0.35, 1.5, 0.8),
+		footLRot = V(0, 0, 0), footRRot = V(0, 0, 0),
+		kneeL = V(-0.2, 0.3, 1), kneeR = V(0.2, 0.3, 1),
+		handL = V(-1.15, 0.28, -1.3), handR = V(1.15, 0.28, -1.1),
+		elbowL = V(-1, 0.5, 0), elbowR = V(1, 0.5, 0) }),
+	F(1.1, "inout", R(0, dD + 1.1, 225), {
+		hip = V(0, 0.95, -0.45), hipRot = V(15, 0, 70), chest = V(10, 0, 0), head = V(-20, 0, 0),
+		footL = V(-0.5, 0.32, -0.9), footR = V(0.35, 0.45, -1.4),
+		kneeL = V(-0.2, -0.5, 1), kneeR = V(0.2, -0.5, 1),
+		handL = V(-0.8, 0.27, 0.7), handR = V(0.4, 0.8, 0.5) }),
+	F(1.5, "inout", finalOf("TD_Double", "D"), P.Bottom),
+})
+
+local dS = Moves.Sequences.TD_Single.dDist
+seq("TD_Single", {
+	F(0, nil, R(0, 0, 0), P.SingleContact),
+	-- встаёт с ногой (нога соперника зажата между своих ног)
+	F(0.45, "inout", R(0, 0.5, 15), {
+		hip = V(-0.35, 2.15, 0.15), hipRot = V(25, 0, 0), chest = V(18, 0, 0), head = V(-25, -15, 0),
+		footR = V(0.25, 0.3, 0.35), kneeR = V(0.3, 0, 1), footRRot = V(0, 0, 0),
+		footL = V(-0.75, 0.3, -0.5), kneeL = V(-0.4, 0, 1), footLRot = V(0, 15, 0),
+		handL = AT("LowerLegR", 0.1, -0.3, 0.3, V(-0.5, 1.6, 1.2)),
+		handR = AT("LowerLegR", -0.1, 0.1, 0.3, V(-0.1, 1.7, 1.2)) }),
+	-- подсечка/проводка вниз
+	F(0.95, "in", R(0, 1.15, 25), {
+		hip = V(-0.2, 1.45, 0.4), hipRot = V(52, 0, 0), chest = V(10, 0, 0), head = V(-40, 0, 0),
+		footR = V(0.45, 0.33, -0.6), kneeR = V(0.1, -0.7, 1), footRRot = V(70, 0, 0),
+		footL = V(-0.6, 0.3, -1.0), kneeL = V(-0.3, -0.3, 1) }),
+	F(1.25, "inout", R(-0.15, 1.5, 300), P.Top, { hip = V(-0.1, 1.4, 0.0) }),
+	F(1.6, "inout", finalOf("TD_Single", "A"), P.Top),
+}, {
+	F(0, nil, R(0, dS, 180), P.DefCaught, { footR = V(0.5, 0.35, 0.75) }),
+	-- прыгает на одной ноге, правая нога поднята
+	F(0.45, "inout", R(0, dS + 0.35, 180), {
+		hip = V(0.05, 2.55, -0.25), hipRot = V(-4, -10, 8), chest = V(14, 0, 0), head = V(-20, 0, 0), look = 0,
+		footR = V(0.35, 1.45, 1.1), kneeR = V(0.3, 0.2, 1), footRRot = V(-20, 0, 0),
+		footL = V(-0.35, 0.3, -0.3), kneeL = V(-0.3, 0, 1),
+		handL = AT("Torso", -0.5, 0.6, -0.55, V(-0.4, 2.8, 1.3)),
+		handR = AT("Head", 0.3, 0.1, 0.4, V(0.4, 2.9, 1.3)) }),
+	F(0.95, "in", R(0, dS + 1.0, 195), {
+		hip = V(0, 0.75, -0.5), hipRot = V(-55, 0, 25), chest = V(-5, 0, 0), head = V(20, 0, 0),
+		footR = V(0.3, 1.1, 0.9), footL = V(-0.45, 0.35, 0.6),
+		kneeL = V(-0.2, 0.4, 1), kneeR = V(0.2, 0.4, 1),
+		handL = V(-1.1, 0.28, -0.9), handR = V(1.0, 0.28, -0.7),
+		elbowL = V(-1, 0.5, 0), elbowR = V(1, 0.5, 0) }),
+	F(1.25, "inout", R(0, dS + 1.15, 235), {
+		hip = V(0, 0.95, -0.45), hipRot = V(15, 0, 70), chest = V(10, 0, 0), head = V(-20, 0, 0),
+		footL = V(-0.5, 0.32, -0.9), footR = V(0.35, 0.45, -1.4),
+		kneeL = V(-0.2, -0.5, 1), kneeR = V(0.2, -0.5, 1),
+		handL = V(-0.8, 0.27, 0.7), handR = V(0.4, 0.8, 0.5) }),
+	F(1.6, "inout", finalOf("TD_Single", "D"), P.Bottom),
+})
+
+local dH = Moves.Sequences.TD_HighCrotch.dDist
+seq("TD_HighCrotch", {
+	F(0, nil, R(0, 0, 0), P.HighCrotchContact),
+	-- поднимает ногу и «заворачивает угол»
+	F(0.4, "inout", R(-0.35, 0.6, -25), P.HighCrotchContact, {
+		hip = V(-0.45, 1.75, 0.3), hipRot = V(35, -10, 0),
+		footR = V(0.3, 0.3, 0.35), kneeR = V(0.3, 0, 1), footRRot = V(0, 0, 0),
+		footL = V(-0.95, 0.3, -0.6) }),
+	F(0.85, "in", R(-0.3, 1.3, -40), {
+		hip = V(-0.3, 1.3, 0.5), hipRot = V(55, -10, 0), chest = V(10, 0, 0), head = V(-40, 0, 0),
+		footR = V(0.4, 0.33, -0.6), kneeR = V(0.1, -0.7, 1), footRRot = V(70, 0, 0),
+		footL = V(-0.6, 0.33, -1.0), kneeL = V(-0.3, -0.5, 1), footLRot = V(70, 0, 0) }),
+	F(1.15, "inout", R(-0.2, 1.55, -70), P.Top, { hip = V(-0.1, 1.4, 0.0) }),
+	F(1.5, "inout", finalOf("TD_HighCrotch", "A"), P.Top, { yaw = 270 - 360 }),
+}, {
+	F(0, nil, R(0, dH, 180), P.DefCaught),
+	F(0.4, "inout", R(-0.2, dH + 0.35, 195), {
+		hip = V(0.1, 2.5, -0.3), hipRot = V(-6, 0, -12), chest = V(15, 0, 0), head = V(-20, 0, 0), look = 0,
+		footR = V(0.45, 1.2, 0.9), kneeR = V(0.4, 0.1, 1),
+		footL = V(-0.35, 0.3, -0.35), kneeL = V(-0.3, 0, 1),
+		handL = AT("Torso", -0.45, 0.4, 0.55, V(-0.5, 2.2, 1.2)),
+		handR = AT("Torso", 0.45, 0.4, 0.55, V(0.5, 2.2, 1.2)) }),
+	F(0.85, "in", R(-0.1, dH + 1.05, 215), {
+		hip = V(0, 0.75, -0.5), hipRot = V(-50, 0, -30), chest = V(-5, 0, 0), head = V(20, 0, 0),
+		footR = V(0.35, 1.1, 0.8), footL = V(-0.45, 0.35, 0.5),
+		kneeL = V(-0.2, 0.4, 1), kneeR = V(0.2, 0.4, 1),
+		handL = V(-1.1, 0.28, -0.8), handR = V(1.05, 0.28, -0.9),
+		elbowL = V(-1, 0.5, 0), elbowR = V(1, 0.5, 0) }),
+	F(1.15, "inout", R(0, dH + 1.2, 245), {
+		hip = V(0, 0.95, -0.45), hipRot = V(15, 0, -70), chest = V(10, 0, 0), head = V(-20, 0, 0),
+		footL = V(-0.35, 0.45, -1.4), footR = V(0.5, 0.32, -0.9),
+		kneeL = V(-0.2, -0.5, 1), kneeR = V(0.2, -0.5, 1),
+		handL = V(-0.4, 0.8, 0.5), handR = V(0.8, 0.27, 0.7) }),
+	F(1.5, "inout", finalOf("TD_HighCrotch", "D"), P.Bottom),
+})
+
+-- Проход зачищен спроулом: атакующий прижат вниз, защитник сверху
+local dSp = Moves.Sequences.Stuffed_Sprawl.dDist
+local StuckLow = {
+	hip = V(0, 1.15, 0.25), hipRot = V(62, 0, 0), chest = V(18, 0, 0), head = V(-5, 0, 0), look = 0,
+	footR = V(0.45, 0.33, -1.0), kneeR = V(0.1, -0.8, 0.8), footRRot = V(70, 0, 0),
+	footL = V(-0.55, 0.33, -1.15), kneeL = V(-0.1, -0.8, 0.8), footLRot = V(70, 0, 0),
+	handL = AT("LowerLegR", 0.1, -0.1, 0.35, V(-0.6, 0.6, 1.8)),
+	handR = AT("LowerLegL", -0.1, -0.1, 0.35, V(0.6, 0.6, 1.8)),
+	elbowL = V(-1, 0, 0), elbowR = V(1, 0, 0),
+}
+Anims.Poses.StuckLow = StuckLow
+local SprawlOnTop = merge(P.SprawlFull, {
+	hip = V(0, 1.15, -1.55), hipRot = V(70, 0, 0), chest = V(6, 0, 0),
+	handL = AT("Torso", -0.6, 0.0, 0.6, V(-0.75, 1.0, 1.0)),
+	handR = AT("Torso", 0.6, -0.3, 0.6, V(0.75, 1.0, 1.0)),
+})
+Anims.Poses.SprawlOnTop = SprawlOnTop
+
+local STANCE_KEYS = {}
+for _, k in ipairs(ALL) do
+	STANCE_KEYS[k] = P.Stance[k]
+end
+
+seq("Stuffed_Sprawl", {
+	F(0, nil, R(0, 0, 0), P.DoubleContact),
+	F(0.16, "snap", R(0, 0, 0), StuckLow),
+	F(0.8, "lin", R(0, 0, 0), StuckLow),
+	F(1.1, "inout", finalOf("Stuffed_Sprawl", "A"), STANCE_KEYS),
+}, {
+	F(0, nil, R(0, dSp, 180), P.SprawlFull),
+	F(0.16, "snap", R(0, dSp + 0.35, 180), SprawlOnTop),
+	F(0.8, "lin", R(0, dSp + 0.35, 180), SprawlOnTop),
+	F(1.1, "inout", finalOf("Stuffed_Sprawl", "D"), STANCE_KEYS),
+})
+
+local dB = Moves.Sequences.Stuffed_Block.dDist
+local BlockedLow = merge(StuckLow, {
+	hip = V(0, 1.3, 0.15), hipRot = V(55, 0, 0), chest = V(22, 0, 0), head = V(15, 0, 0),
+	handL = AT("LowerLegR", 0.1, -0.35, 0.3, V(-0.6, 0.6, 1.6)),
+	handR = AT("LowerLegL", -0.1, -0.35, 0.3, V(0.6, 0.6, 1.6)),
+})
+local BlockOnHead = merge(P.DownblockFull, {
+	handL = AT("Head", -0.35, 0.35, 0.1, V(-0.45, 1.55, 1.45)),
+	handR = AT("Torso", 0.5, 0.6, 0.4, V(0.45, 1.55, 1.45)),
+})
+seq("Stuffed_Block", {
+	F(0, nil, R(0, 0, 0), P.SingleContact),
+	F(0.14, "snap", R(0, -0.1, 0), BlockedLow),
+	F(0.6, "lin", R(0, -0.1, 0), BlockedLow),
+	F(0.9, "inout", finalOf("Stuffed_Block", "A"), STANCE_KEYS),
+}, {
+	F(0, nil, R(0, dB, 180), P.DownblockFull),
+	F(0.14, "snap", R(0, dB + 0.2, 180), BlockOnHead),
+	F(0.6, "lin", R(0, dB + 0.2, 180), BlockOnHead),
+	F(0.9, "inout", finalOf("Stuffed_Block", "D"), STANCE_KEYS),
+})
+
+-- Заход за спину после спроула (защитник набирает 3 очка)
+local dG = Moves.Sequences.GoBehind.dDist
+seq("GoBehind", {
+	F(0, nil, R(0, 0, 0), StuckLow),
+	F(0.4, "inout", R(0, 0, 0), StuckLow, { head = V(-30, -20, 0) }),
+	F(1.05, "inout", finalOf("GoBehind", "A"), P.Bottom),
+}, {
+	F(0, nil, R(0, dG, 180), SprawlOnTop),
+	F(0.35, "inout", R(1.25, 1.45, 135), {
+		hip = V(0, 1.35, -0.6), hipRot = V(55, 0, 0), chest = V(15, 0, 0), head = V(-40, 0, 0), look = 0,
+		footL = V(-0.7, 0.3, -1.6), footR = V(0.6, 0.3, -1.1),
+		kneeL = V(-0.3, -0.4, 1), kneeR = V(0.3, -0.4, 1),
+		footLRot = V(40, 0, 0), footRRot = V(40, 0, 0),
+		handL = AT("Torso", 0.0, 0.3, 0.55, V(-0.6, 1.4, 0.9)),
+		handR = AT("Torso", 0.75, 0.0, 0.1, V(0.6, 1.4, 0.9)) }),
+	F(0.7, "inout", R(1.7, 0.4, 60), {
+		hip = V(0, 1.4, -0.3), hipRot = V(45, 20, 0), chest = V(20, 10, 0), head = V(-35, 0, 0),
+		footL = V(-0.7, 0.3, -1.3), footR = V(0.6, 0.3, -0.4),
+		kneeL = V(-0.3, -0.4, 1), kneeR = V(0.3, 0, 1),
+		footLRot = V(40, 0, 0), footRRot = V(0, 0, 0),
+		handL = AT("Torso", 0.3, -0.4, 0.55, V(-0.9, 1.6, 0.6)),
+		handR = AT("Torso", 0.9, -0.2, 0.0, V(-0.3, 1.5, 0.9)) }),
+	F(1.05, "inout", finalOf("GoBehind", "D"), P.Top),
+})
+
+return Anims
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="4">
+        <Properties>
+          <string name="Name">Config</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Все настройки механик в одном месте. Меняй числа тут — и сервер, и клиент подхватят.
+-- Единицы: расстояния в студах (1 студ ~ 1 фут), время в секундах.
+
+local Config = {}
+
+-- Персонаж (невидимый «физический» корень). Видимое тело рисуется на клиенте (см. Rig.lua).
+Config.Character = {
+	RootSize = Vector3.new(1.6, 2, 1.2),
+	HipHeight = 1.6,
+	-- от центра корня до пола: HipHeight + RootSize.Y/2
+	GroundOffset = 2.6,
+}
+
+-- Передвижение в стойке
+Config.Move = {
+	StanceSpeed = 9, -- макс. скорость в стойке
+	BackSpeed = 7.5, -- назад медленнее
+	Accel = 38, -- разгон (студ/с²)
+	Decel = 46, -- торможение
+	TurnRate = 10, -- скорость доворота к сопернику (чем больше, тем резче)
+	MinSeparation = 3.6, -- ближе этого корпуса не сходятся в нейтрали (нет «проникания»)
+	TieSeparation = 3.1, -- в захвате шеи можно стоять ближе
+	LockOnRange = 30, -- дальше — нет автодоворота к сопернику
+}
+
+-- Ковёр (школьный ковёр фолкстайла): круг 28 футов, центральный круг 10 футов
+Config.Mat = {
+	Size = 42,
+	CircleDiameter = 28,
+	CenterCircle = 10,
+	OutOfBoundsGrace = 1.0, -- насколько можно заступить за круг корнем
+	StartLineOffset = 2.0, -- расстояние от центра до точки старта каждого борца
+	Thickness = 0.4,
+}
+
+-- Борьба в руках (handfighting) и «преимущество» (кто контролирует руки)
+Config.Hands = {
+	TieRange = 4.8, -- дистанция, с которой можно дотянуться до шеи
+	ReachTime = 0.24, -- время вытягивания руки до захвата
+	ParryFrom = 0.04, -- окно отбива чужого захвата (от начала его захвата)
+	ParryTo = 0.24,
+	SnapTime = 0.26, -- время подготовки «снэпа» (рывок за шею вниз)
+	SnappedTime = 0.75, -- сколько соперник «сломан» после снэпа
+	ClearTime = 0.28, -- снять чужой захват шеи
+	StunTime = 0.4, -- если твой захват отбили
+	AdvantageDecay = 9, -- в секунду к нулю
+	AdvReach = 14,
+	AdvParry = 18,
+	AdvSnap = 26,
+	AdvClear = 12,
+	AdvTieHoldPerSec = 6, -- держишь шею — копишь преимущество
+	TieBreakDistance = 5.2,
+	-- насколько преимущество (0..100) ускоряет проходы и сужает окна защиты соперника
+	WindupBonusAtMax = 0.25,
+	DefenseWindowPenaltyAtMax = 0.3,
+	SnappedDefensePenalty = 0.55,
+}
+
+-- Компенсация пинга: насколько далеко в прошлое сервер верит отметке времени нажатия
+Config.Net = {
+	MaxLagComp = 0.16,
+	ResolveGrace = 0.12, -- ждём поздние пакеты защиты после момента контакта
+	BusyTolerance = 0.12,
+}
+
+Config.Scoring = {
+	Takedown = 3,
+	ResetDelay = 1.6, -- пауза после тейкдауна до разведения в центр
+}
+
+-- Камера
+Config.Camera = {
+	ThirdDistance = 7.0,
+	ThirdHeight = 4.0,
+	ShoulderOffset = 2.6, -- смещение вправо (через плечо), чтобы соперник не прятался за тобой
+	FocusTowardOpponent = 0.5, -- куда смотрим: 0 = на себя, 1 = на соперника
+	Stiffness = 9, -- «пружина» позиции
+	LookStiffness = 12,
+	BaseFov = 70,
+	FirstPersonFov = 82,
+	ShotFovKick = 9,
+	MaxManualYaw = math.rad(70),
+	ManualReturnSpeed = 2.2,
+	CinematicDistance = 12,
+}
+
+-- Помощь новичку: подсветка начала прохода соперника кольцом на ковре
+Config.ShowTelegraph = true
+
+Config.Colors = {
+	Skin = { Color3.fromRGB(234, 192, 160), Color3.fromRGB(198, 145, 105), Color3.fromRGB(141, 95, 66), Color3.fromRGB(92, 62, 45) },
+	SingletA = Color3.fromRGB(150, 22, 36), -- бордовый
+	SingletB = Color3.fromRGB(24, 52, 120), -- синий
+	TrimA = Color3.fromRGB(240, 240, 240),
+	TrimB = Color3.fromRGB(250, 200, 40),
+	AnkleA = Color3.fromRGB(220, 30, 30), -- в фолкстайле: красная лента
+	AnkleB = Color3.fromRGB(30, 170, 60), -- зелёная лента
+	Shoe = Color3.fromRGB(25, 25, 28),
+	Headgear = Color3.fromRGB(20, 20, 22),
+}
+
+return Config
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="5">
+        <Properties>
+          <string name="Name">Moves</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Тайминги приёмов. Сервер решает исход по этим числам, клиент по ним же анимирует.
+--
+-- Проход (shot):
+--   windup   — смена уровня (присед). В это время ещё можно доворачиваться к сопернику.
+--   shoot    — проход (рывок вперёд). Направление зафиксировано: соперник может отойти/обойти.
+--   contact  = windup + shoot — момент касания. Тут сервер решает исход.
+--   range    — с какой дистанции (между корнями) вообще можно начинать проход.
+--   contactDist — на какой дистанции атакующий останавливается у соперника.
+--   reachOk  — максимальная дистанция в момент контакта, чтобы проход «долетел».
+--   defense  — окна защиты: насколько РАНЬШЕ момента контакта надо нажать (early..late),
+--              perfect — «идеальный» отрезок внутри окна (больше бонус).
+
+local Moves = {}
+
+Moves.Shots = {
+	SingleLeg = {
+		label = "SINGLE LEG",
+		windup = 0.14,
+		shoot = 0.26,
+		range = { 2.8, 6.8 },
+		contactDist = 1.85,
+		reachOk = 2.7,
+		windupStep = 3, -- скорость подшага во время смены уровня
+		defense = {
+			Downblock = { early = 0.36, late = 0.04, perfect = { 0.1, 0.24 } },
+			Sprawl = { early = 0.3, late = 0.1, perfect = { 0.14, 0.22 } },
+		},
+		finish = "TD_Single",
+	},
+	DoubleLeg = {
+		label = "DOUBLE LEG",
+		windup = 0.2,
+		shoot = 0.3,
+		range = { 3.0, 7.6 },
+		contactDist = 1.95,
+		reachOk = 2.8,
+		windupStep = 2.5,
+		defense = {
+			Sprawl = { early = 0.44, late = 0.05, perfect = { 0.12, 0.28 } },
+			Downblock = { early = 0.28, late = 0.1, perfect = { 0.14, 0.2 } },
+		},
+		finish = "TD_Double",
+	},
+	HighCrotch = {
+		label = "HIGH CROTCH",
+		windup = 0.17,
+		shoot = 0.27,
+		range = { 2.8, 6.4 },
+		contactDist = 1.75,
+		reachOk = 2.6,
+		windupStep = 3,
+		-- из захвата/контроля рук high crotch заходит быстрее
+		tieWindupScale = 0.65,
+		defense = {
+			Sprawl = { early = 0.38, late = 0.06, perfect = { 0.1, 0.26 } },
+			Downblock = { early = 0.32, late = 0.07, perfect = { 0.1, 0.22 } },
+		},
+		finish = "TD_HighCrotch",
+	},
+}
+
+-- Одиночные действия: busy — сколько нельзя делать другое, lockMove — нельзя ходить
+Moves.Actions = {
+	Sprawl = { busy = 0.72, lockMove = 0.72, push = -0.9 },
+	Downblock = { busy = 0.48, lockMove = 0.4 },
+	Reach = { busy = 0.34, lockMove = 0 },
+	Parry = { busy = 0.26, lockMove = 0 },
+	Snap = { busy = 0.42, lockMove = 0.3 },
+	Clear = { busy = 0.3, lockMove = 0 },
+	Stunned = { busy = 0.4, lockMove = 0.25 },
+	Snapped = { busy = 0.5, lockMove = 0.45 },
+	Whiff = { busy = 0.8, lockMove = 0.8 },
+}
+
+-- Парные связки (оба борца, позиции считаются от «якоря» — корня атакующего A,
+-- соперник D стоит на дистанции dDist лицом к A).
+-- final — где окажутся корни после связки: x (вправо), f (вперёд), yaw (градусы, влево +).
+Moves.Sequences = {
+	TD_Double = { dur = 1.5, dDist = 1.95, scorer = "A",
+		final = { A = { -0.25, 1.75, 270 }, D = { 0, 3.05, 270 } } },
+	TD_Single = { dur = 1.6, dDist = 1.85, scorer = "A",
+		final = { A = { -0.25, 1.75, 270 }, D = { 0, 3.05, 270 } } },
+	TD_HighCrotch = { dur = 1.5, dDist = 1.75, scorer = "A",
+		final = { A = { -0.25, 1.75, 270 }, D = { 0, 3.05, 270 } } },
+	-- защита сработала: атакующий застрял внизу, у защитника есть шанс зайти за спину
+	Stuffed_Sprawl = { dur = 1.1, dDist = 1.9, goBehind = { 0.22, 0.95 },
+		final = { A = { 0, -0.6, 0 }, D = { 0, 3.3, 180 } } },
+	Stuffed_Block = { dur = 0.9, dDist = 1.85, goBehind = { 0.18, 0.75 },
+		final = { A = { 0, -0.5, 0 }, D = { 0, 3.2, 180 } } },
+	GoBehind = { dur = 1.05, dDist = 1.9, scorer = "D",
+		final = { A = { 0, 0, 0 }, D = { 1.3, -0.2, 0 } } },
+}
+
+-- Хендфайт
+Moves.Hand = {
+	Reach = true, Snap = true, Clear = true, Parry = true,
+}
+
+-- Какие кнопки есть (порядок — для подсказок)
+Moves.Inputs = { "Hand", "SingleLeg", "DoubleLeg", "HighCrotch", "Sprawl", "Downblock" }
+
+return Moves
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="6">
+        <Properties>
+          <string name="Name">Net</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Сетевые события. Input: клиент -> сервер (нажатия). Event: сервер -> клиенты (что происходит).
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Net = {}
+
+function Net.Get(name)
+	if RunService:IsServer() then
+		local folder = ReplicatedStorage:FindFirstChild("Remotes")
+		if not folder then
+			folder = Instance.new("Folder")
+			folder.Name = "Remotes"
+			folder.Parent = ReplicatedStorage
+		end
+		local e = folder:FindFirstChild(name)
+		if not e then
+			e = Instance.new("RemoteEvent")
+			e.Name = name
+			e.Parent = folder
+		end
+		return e
+	end
+	return ReplicatedStorage:WaitForChild("Remotes"):WaitForChild(name)
+end
+
+function Net.Now()
+	return workspace:GetServerTimeNow()
+end
+
+return Net
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="7">
+        <Properties>
+          <string name="Name">Pose</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Позы и ключевые кадры.
+-- Поза = таблица параметров (см. Rig.Solve). Анимация = список ключевых кадров
+-- { t = время, e = "сглаживание", <параметры> }. Параметр, не указанный в кадре,
+-- держит значение из предыдущего кадра; в первом кадре — берётся из базовой стойки (BASE).
+-- Цели рук/ног могут быть:
+--   Vector3 (x, y, f) относительно корня борца, или
+--   { part = "UpperLegR", o = Vector3 } — точка на части тела СОПЕРНИКА (локальные оси Roblox).
+
+local Pose = {}
+
+local V = Vector3.new
+
+Pose.BASE = { base = true }
+
+-- Типы параметров
+Pose.Kinds = {
+	hip = "v3", hipRot = "v3", chest = "v3", head = "v3",
+	look = "num",
+	footL = "pos", footR = "pos", handL = "pos", handR = "pos",
+	footLRot = "v3", footRRot = "v3",
+	kneeL = "v3", kneeR = "v3", elbowL = "v3", elbowR = "v3",
+	root = "v3", yaw = "num", -- только для парных связок (относительно «якоря»)
+}
+
+-- Базовая борцовская стойка (правая нога впереди)
+function Pose.Stance()
+	return {
+		hip = V(0, 2.2, -0.2),
+		hipRot = V(30, 12, 0),
+		chest = V(16, -9, 0),
+		head = V(-40, -3, 0),
+		look = 0.85,
+		footL = V(-0.8, 0.3, -0.62),
+		footR = V(0.6, 0.3, 0.55),
+		footLRot = V(0, 28, 0),
+		footRRot = V(0, 6, 0),
+		kneeL = V(-0.45, 0, 1),
+		kneeR = V(0.3, 0, 1),
+		handL = V(-0.62, 2.75, 1.6),
+		handR = V(0.32, 2.65, 1.75),
+		elbowL = V(-1, -0.9, -0.3),
+		elbowR = V(1, -0.9, -0.3),
+	}
+end
+
+local function copy(t)
+	local r = {}
+	for k, v in pairs(t) do
+		r[k] = v
+	end
+	return r
+end
+Pose.Copy = copy
+
+-- Подготовить анимацию: отсортировать кадры и протянуть значения вперёд
+function Pose.Compile(anim)
+	if anim.compiled then
+		return anim
+	end
+	table.sort(anim.frames, function(a, b)
+		return a.t < b.t
+	end)
+	local keys = {}
+	for _, f in ipairs(anim.frames) do
+		for k in pairs(f) do
+			if Pose.Kinds[k] then
+				keys[k] = true
+			end
+		end
+	end
+	local prev = {}
+	for k in pairs(keys) do
+		prev[k] = Pose.BASE
+	end
+	for _, f in ipairs(anim.frames) do
+		for k in pairs(keys) do
+			if f[k] == nil then
+				f[k] = prev[k]
+			end
+			prev[k] = f[k]
+		end
+	end
+	anim.keys = keys
+	anim.dur = anim.dur or anim.frames[#anim.frames].t
+	anim.compiled = true
+	return anim
+end
+
+local function ease(e, a)
+	if e == "lin" then
+		return a
+	elseif e == "in" then
+		return a * a
+	elseif e == "out" then
+		return 1 - (1 - a) * (1 - a)
+	elseif e == "snap" then
+		return 1 - (1 - a) ^ 3
+	elseif e == "hold" then
+		return 0
+	end
+	return a * a * (3 - 2 * a) -- inout (smoothstep)
+end
+Pose.Ease = ease
+
+local function lerp(a, b, w)
+	if type(a) == "number" then
+		return a + (b - a) * w
+	end
+	return a:Lerp(b, w)
+end
+Pose.Lerp = lerp
+
+-- Перевести значение параметра «pos» в мировую точку
+function Pose.ToWorld(value, rootCF, opp, fallbackWorld)
+	if typeof(value) == "Vector3" then
+		return rootCF * V(value.X, value.Y, -value.Z)
+	end
+	if type(value) == "table" and value.part then
+		if opp and opp[value.part] then
+			return opp[value.part] * (value.o or Vector3.zero)
+		end
+		if value.fb then
+			return rootCF * V(value.fb.X, value.fb.Y, -value.fb.Z)
+		end
+	end
+	return fallbackWorld
+end
+
+-- Значение параметра k в кадре f (BASE -> базовая поза)
+local function frameValue(f, k, base)
+	local v = f[k]
+	if v == Pose.BASE then
+		return base[k]
+	end
+	return v
+end
+
+-- Сэмпл анимации во время t.
+-- base — текущая базовая поза (уже с мировыми pos), rootCF — корень, opp — CFrame частей соперника.
+-- Возвращает таблицу только тех параметров, что анимирует клип (pos — мировые).
+function Pose.Sample(anim, t, base, rootCF, opp, out)
+	out = out or {}
+	local frames = anim.frames
+	local n = #frames
+	local i = 1
+	while i < n and frames[i + 1].t <= t do
+		i = i + 1
+	end
+	local f0 = frames[i]
+	local f1 = frames[math.min(i + 1, n)]
+	local a = 0
+	if f1 ~= f0 and f1.t > f0.t then
+		a = math.clamp((t - f0.t) / (f1.t - f0.t), 0, 1)
+		a = ease(f1.e, a)
+	end
+	for k in pairs(anim.keys) do
+		local kind = Pose.Kinds[k]
+		local v0 = frameValue(f0, k, base)
+		local v1 = frameValue(f1, k, base)
+		if kind == "pos" then
+			if f0[k] ~= Pose.BASE then
+				v0 = Pose.ToWorld(v0, rootCF, opp, base[k])
+			end
+			if f1[k] ~= Pose.BASE then
+				v1 = Pose.ToWorld(v1, rootCF, opp, base[k])
+			end
+		end
+		if v0 == nil then
+			v0 = v1
+		end
+		if v1 == nil then
+			v1 = v0
+		end
+		if v0 ~= nil then
+			out[k] = lerp(v0, v1, a)
+		end
+	end
+	return out
+end
+
+-- Смешать: base <- over с весом w (только параметры из over)
+function Pose.Blend(base, over, w, out)
+	out = out or copy(base)
+	for k, v in pairs(over) do
+		local b = base[k]
+		if b == nil or w >= 1 then
+			out[k] = v
+		elseif w > 0 then
+			out[k] = lerp(b, v, w)
+		end
+	end
+	return out
+end
+
+-- Привести локальные pos базовой позы к мировым (в т.ч. точки на сопернике)
+function Pose.Worldify(pose, rootCF, opp)
+	for k, kind in pairs(Pose.Kinds) do
+		if kind == "pos" then
+			local v = pose[k]
+			if typeof(v) == "Vector3" then
+				pose[k] = rootCF * V(v.X, v.Y, -v.Z)
+			elseif type(v) == "table" then
+				pose[k] = Pose.ToWorld(v, rootCF, opp, nil) or (rootCF * V(0, 2.5, -1.5))
+			end
+		end
+	end
+	return pose
+end
+
+return Pose
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
+          <string name="Name">Rig</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Блочный риг борца.
+-- Тело — это набор простых блоков (никаких R6/R15). Каждый кадр мы считаем положение
+-- всех блоков сами: таз и корпус — прямой кинематикой, руки и ноги — двухзвенной IK
+-- (обратной кинематикой) к целевым точкам. Поэтому ступни стоят на ковре, а руки
+-- хватают ровно то место соперника, куда указывает анимация (под колено, за шею и т.д.).
+--
+-- Координаты поз: (x, y, f) — x вправо, y вверх, f ВПЕРЁД (в Roblox «вперёд» = -Z,
+-- поэтому при расчёте f переворачиваем).
+--
+-- Чтобы потом поставить своего персонажа: достаточно сделать модель с частями тех же
+-- имён (Pelvis, Torso, Head, UpperArmL ...). Rig.Build можно заменить клонированием
+-- своей модели — расчёт поз от вида не зависит.
+
+local Rig = {}
+
+local rad = math.rad
+
+Rig.Dims = {
+	Pelvis = Vector3.new(1.5, 0.75, 0.9),
+	Torso = Vector3.new(1.75, 1.6, 1.0),
+	Head = Vector3.new(1.05, 1.15, 1.1),
+	UpperArm = Vector3.new(0.52, 1.1, 0.52),
+	LowerArm = Vector3.new(0.46, 1.0, 0.46),
+	Hand = Vector3.new(0.48, 0.44, 0.5),
+	UpperLeg = Vector3.new(0.66, 1.35, 0.66),
+	LowerLeg = Vector3.new(0.56, 1.3, 0.56),
+	Foot = Vector3.new(0.58, 0.3, 1.02),
+}
+
+Rig.Len = {
+	UpperArm = 1.1,
+	LowerArm = 1.0,
+	UpperLeg = 1.35,
+	LowerLeg = 1.3,
+	WaistUp = 0.3, -- от центра таза до поясницы
+	ChestToNeck = 1.6,
+	NeckToHead = 0.6,
+	ShoulderX = 1.0,
+	ShoulderY = 1.3,
+	HipX = 0.42,
+	HipY = -0.2,
+}
+
+-- (x, y, f) -> локальные координаты Roblox
+local function L(v)
+	return Vector3.new(v.X, v.Y, -v.Z)
+end
+Rig.L = L
+
+-- поворот из «углов позы» в градусах: x = наклон вперёд, y = поворот влево, z = крен вправо
+local function rotYPR(v)
+	return CFrame.Angles(0, rad(v.Y), 0) * CFrame.Angles(-rad(v.X), 0, 0) * CFrame.Angles(0, 0, -rad(v.Z))
+end
+Rig.RotYPR = rotYPR
+
+local function anyPerp(v)
+	local a = math.abs(v.Y) < 0.9 and Vector3.new(0, 1, 0) or Vector3.new(1, 0, 0)
+	return v:Cross(a).Unit
+end
+
+-- Блок, у которого ось Y идёт вдоль кости (вверх = к родительскому суставу),
+-- а «лицо» (-Z) смотрит по направлению front.
+local function frameUp(center, up, front)
+	up = up.Unit
+	local f = front - up * front:Dot(up)
+	if f.Magnitude < 1e-4 then
+		f = anyPerp(up)
+	end
+	f = f.Unit
+	local back = -f
+	local right = up:Cross(back)
+	return CFrame.fromMatrix(center, right, up, back)
+end
+Rig.FrameUp = frameUp
+
+-- Двухзвенная IK. Возвращает точку сгиба (колено/локоть) и реальный конец (лодыжка/запястье).
+local function solve2(a, target, l1, l2, pole)
+	local d = target - a
+	local dist = d.Magnitude
+	local dir
+	if dist < 1e-4 then
+		dir = Vector3.new(0, -1, 0)
+		dist = 1e-4
+	else
+		dir = d / dist
+	end
+	local dc = math.clamp(dist, math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3)
+	local cosA = (l1 * l1 + dc * dc - l2 * l2) / (2 * l1 * dc)
+	local angA = math.acos(math.clamp(cosA, -1, 1))
+	local pp = pole - dir * pole:Dot(dir)
+	if pp.Magnitude < 1e-4 then
+		pp = anyPerp(dir)
+	end
+	pp = pp.Unit
+	local u = dir * math.cos(angA) + pp * math.sin(angA)
+	local mid = a + u * l1
+	local endp = a + dir * dc
+	return mid, endp
+end
+Rig.Solve2 = solve2
+
+-- Список основных частей (порядок важен для BulkMoveTo)
+Rig.MainParts = {
+	"Pelvis", "Torso", "Head",
+	"UpperArmL", "LowerArmL", "HandL",
+	"UpperArmR", "LowerArmR", "HandR",
+	"UpperLegL", "LowerLegL", "FootL",
+	"UpperLegR", "LowerLegR", "FootR",
+}
+
+-- Декоративные детали: {имя, родитель, размер, смещение от родителя, цветовой слот}
+Rig.Details = {
+	{ "EarL", "Head", Vector3.new(0.16, 0.62, 0.62), CFrame.new(-0.58, -0.02, 0.02), "Headgear" },
+	{ "EarR", "Head", Vector3.new(0.16, 0.62, 0.62), CFrame.new(0.58, -0.02, 0.02), "Headgear" },
+	{ "Strap", "Head", Vector3.new(1.12, 0.14, 0.2), CFrame.new(0, 0.6, 0.05), "Headgear" },
+	{ "ChinStrap", "Head", Vector3.new(0.9, 0.12, 0.14), CFrame.new(0, -0.5, -0.44), "Headgear" },
+	{ "EyeL", "Head", Vector3.new(0.14, 0.16, 0.05), CFrame.new(-0.22, 0.08, -0.555), "Eye" },
+	{ "EyeR", "Head", Vector3.new(0.14, 0.16, 0.05), CFrame.new(0.22, 0.08, -0.555), "Eye" },
+	{ "Hair", "Head", Vector3.new(1.08, 0.22, 1.12), CFrame.new(0, 0.5, 0.02), "Hair" },
+	{ "Chest", "Torso", Vector3.new(1.79, 0.55, 1.04), CFrame.new(0, 0.55, 0), "Skin" },
+	{ "StrapL", "Torso", Vector3.new(0.32, 0.6, 1.06), CFrame.new(-0.55, 0.52, 0), "Singlet" },
+	{ "StrapR", "Torso", Vector3.new(0.32, 0.6, 1.06), CFrame.new(0.55, 0.52, 0), "Singlet" },
+	{ "Stripe", "Torso", Vector3.new(1.8, 0.14, 1.05), CFrame.new(0, -0.1, 0), "Trim" },
+	{ "ShortL", "UpperLegL", Vector3.new(0.7, 0.55, 0.7), CFrame.new(0, 0.42, 0), "Singlet" },
+	{ "ShortR", "UpperLegR", Vector3.new(0.7, 0.55, 0.7), CFrame.new(0, 0.42, 0), "Singlet" },
+	{ "ShoeTopL", "LowerLegL", Vector3.new(0.6, 0.42, 0.6), CFrame.new(0, -0.45, 0), "Shoe" },
+	{ "ShoeTopR", "LowerLegR", Vector3.new(0.6, 0.42, 0.6), CFrame.new(0, -0.45, 0), "Shoe" },
+	{ "Anklet", "LowerLegR", Vector3.new(0.64, 0.16, 0.64), CFrame.new(0, -0.18, 0), "Anklet" },
+}
+
+local SIZE_OF = {
+	Pelvis = "Pelvis", Torso = "Torso", Head = "Head",
+	UpperArmL = "UpperArm", UpperArmR = "UpperArm",
+	LowerArmL = "LowerArm", LowerArmR = "LowerArm",
+	HandL = "Hand", HandR = "Hand",
+	UpperLegL = "UpperLeg", UpperLegR = "UpperLeg",
+	LowerLegL = "LowerLeg", LowerLegR = "LowerLeg",
+	FootL = "Foot", FootR = "Foot",
+}
+Rig.SizeOf = SIZE_OF
+
+local COLOR_SLOT = {
+	Pelvis = "Singlet", Torso = "Singlet", Head = "Skin",
+	UpperArmL = "Skin", UpperArmR = "Skin", LowerArmL = "Skin", LowerArmR = "Skin",
+	HandL = "Skin", HandR = "Skin",
+	UpperLegL = "Skin", UpperLegR = "Skin", LowerLegL = "Skin", LowerLegR = "Skin",
+	FootL = "Shoe", FootR = "Shoe",
+}
+
+-- Создать видимую модель (только на клиенте). palette: {Skin, Singlet, Trim, Shoe, Headgear, Anklet, Eye, Hair}
+function Rig.Build(name, palette)
+	local model = Instance.new("Model")
+	model.Name = name
+	local parts = {}
+	local list = {}
+	local function mk(pname, size, slot)
+		local p = Instance.new("Part")
+		p.Name = pname
+		p.Size = size
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Material = Enum.Material.SmoothPlastic
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Color = palette[slot] or Color3.new(1, 0, 1)
+		p.Parent = model
+		parts[pname] = p
+		table.insert(list, p)
+		return p
+	end
+	for _, n in ipairs(Rig.MainParts) do
+		mk(n, Rig.Dims[SIZE_OF[n]], COLOR_SLOT[n])
+	end
+	for _, d in ipairs(Rig.Details) do
+		local p = mk(d[1], d[3], d[5])
+		if d[5] == "Eye" then
+			p.Material = Enum.Material.Neon
+		end
+	end
+	model.PrimaryPart = parts.Pelvis
+	return model, parts, list
+end
+
+local DEFAULT_KNEE_L = Vector3.new(-0.25, 0, 1)
+local DEFAULT_KNEE_R = Vector3.new(0.25, 0, 1)
+local DEFAULT_ELBOW_L = Vector3.new(-1, -0.7, -0.5)
+local DEFAULT_ELBOW_R = Vector3.new(1, -0.7, -0.5)
+
+-- Рассчитать CFrame всех частей.
+-- pose: hip (x,y,f), hipRot, chest, head (градусы), look (0..1),
+--       footL/footR/handL/handR — МИРОВЫЕ точки (лодыжка/запястье),
+--       footLRot/footRRot (градусы, относительно корня), kneeL/kneeR/elbowL/elbowR — направления (x,y,f)
+-- rootCF — точка на полу между ног, LookVector = куда смотрит борец.
+-- out — таблица для результата (переиспользуется). lookAt — мировая точка для взгляда.
+function Rig.Solve(rootCF, pose, out, lookAt)
+	out = out or {}
+	local rootRot = rootCF.Rotation
+	local pelvis = rootCF * CFrame.new(L(pose.hip)) * rotYPR(pose.hipRot)
+	out.Pelvis = pelvis
+	local chest = pelvis * CFrame.new(0, Rig.Len.WaistUp, 0) * rotYPR(pose.chest)
+	out.Torso = chest * CFrame.new(0, Rig.Dims.Torso.Y / 2, 0)
+
+	-- голова (+ доворот взгляда к сопернику)
+	local neck = chest * CFrame.new(0, Rig.Len.ChestToNeck, 0)
+	local headRot = rotYPR(pose.head)
+	local look = pose.look or 0
+	if lookAt and look > 0 then
+		local to = neck:PointToObjectSpace(lookAt)
+		local flat = math.sqrt(to.X * to.X + to.Z * to.Z)
+		if flat > 0.05 then
+			local yaw = math.clamp(math.atan2(-to.X, -to.Z), -1.2, 1.2)
+			local pitch = math.clamp(math.atan2(to.Y, flat), -0.8, 0.7)
+			local lookRot = CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+			headRot = headRot:Lerp(lookRot * CFrame.Angles(-rad(pose.head.X) * 0.25, 0, 0), look)
+		end
+	end
+	local head = neck * headRot
+	out.Head = head * CFrame.new(0, Rig.Len.NeckToHead, 0)
+	out.NeckPoint = neck.Position
+
+	-- руки
+	local fwd = rootCF.LookVector
+	local function arm(side, sx, target, poleLocal)
+		local sh = (chest * CFrame.new(sx * Rig.Len.ShoulderX, Rig.Len.ShoulderY, 0)).Position
+		local pole = rootRot * L(poleLocal)
+		local elbow, wrist = solve2(sh, target, Rig.Len.UpperArm, Rig.Len.LowerArm, pole)
+		local front = -pole
+		if front:Dot(fwd) < -0.2 then
+			front = front + fwd
+		end
+		out["UpperArm" .. side] = frameUp((sh + elbow) / 2, sh - elbow, front)
+		out["LowerArm" .. side] = frameUp((elbow + wrist) / 2, elbow - wrist, front)
+		local dir = (wrist - elbow).Unit
+		out["Hand" .. side] = frameUp(wrist + dir * 0.2, -dir, front)
+		out["Shoulder" .. side] = sh
+		out["Elbow" .. side] = elbow
+	end
+	arm("L", -1, pose.handL, pose.elbowL or DEFAULT_ELBOW_L)
+	arm("R", 1, pose.handR, pose.elbowR or DEFAULT_ELBOW_R)
+
+	-- ноги
+	local function leg(side, sx, target, poleLocal, footRot)
+		local hip = (pelvis * CFrame.new(sx * Rig.Len.HipX, Rig.Len.HipY, 0)).Position
+		local pole = rootRot * L(poleLocal)
+		local knee, ankle = solve2(hip, target, Rig.Len.UpperLeg, Rig.Len.LowerLeg, pole)
+		out["UpperLeg" .. side] = frameUp((hip + knee) / 2, hip - knee, pole)
+		out["LowerLeg" .. side] = frameUp((knee + ankle) / 2, knee - ankle, pole)
+		local ankleCF = CFrame.new(ankle) * rootRot * rotYPR(footRot or Vector3.zero)
+		out["Foot" .. side] = ankleCF * CFrame.new(0, -0.15, -0.24)
+		out["Knee" .. side] = knee
+		out["Ankle" .. side] = ankle
+	end
+	leg("L", -1, pose.footL, pose.kneeL or DEFAULT_KNEE_L, pose.footLRot)
+	leg("R", 1, pose.footR, pose.kneeR or DEFAULT_KNEE_R, pose.footRRot)
+
+	for _, d in ipairs(Rig.Details) do
+		out[d[1]] = out[d[2]] * d[4]
+	end
+	return out
+end
+
+return Rig
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="9">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="10">
+      <Properties>
+        <string name="Name">Server</string>
+      </Properties>
+      <Item class="ModuleScript" referent="11">
+        <Properties>
+          <string name="Name">Arena</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Школьный спортзал и ковры (всё строится кодом — никаких ассетов).
+local Lighting = game:GetService("Lighting")
+
+local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"))
+
+local Arena = {}
+
+local function part(props)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Material = Enum.Material.SmoothPlastic
+	for k, v in pairs(props) do
+		if k ~= "Parent" then
+			p[k] = v
+		end
+	end
+	p.Parent = props.Parent
+	return p
+end
+
+-- Плоский диск (цилиндр «на боку»)
+local function disk(parent, center, diameter, y, color, name)
+	return part({
+		Name = name or "Disk",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.04, diameter, diameter),
+		CFrame = CFrame.new(center + Vector3.new(0, y, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = color,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Parent = parent,
+	})
+end
+
+local function label(parentPart, face, text, color, font)
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = face
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 20
+	sg.LightInfluence = 1
+	sg.Parent = parentPart
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Text = text
+	t.TextScaled = true
+	t.Font = font or Enum.Font.GothamBlack
+	t.TextColor3 = color
+	t.Parent = sg
+	return t
+end
+
+-- Один ковёр. center — точка на полу. Возвращает CFrame центра ВЕРХА ковра.
+local function buildMat(parent, center, index, schoolName, matColor, accent)
+	local M = Config.Mat
+	local model = Instance.new("Model")
+	model.Name = "Mat" .. index
+	model.Parent = parent
+	local topY = M.Thickness
+	part({
+		Name = "Base",
+		Size = Vector3.new(M.Size, M.Thickness, M.Size),
+		CFrame = CFrame.new(center + Vector3.new(0, M.Thickness / 2, 0)),
+		Color = matColor,
+		Material = Enum.Material.Plastic,
+		Parent = model,
+	})
+	local c = center
+	-- граница 28 футов (белая линия)
+	disk(model, c, M.CircleDiameter + 0.35, topY + 0.02, Color3.fromRGB(245, 245, 245), "Boundary")
+	disk(model, c, M.CircleDiameter, topY + 0.04, matColor, "Inner")
+	-- «зона предупреждения» у края — чуть темнее
+	disk(model, c, M.CircleDiameter - 0.05, topY + 0.045, matColor:Lerp(Color3.new(0, 0, 0), 0.12), "Warn")
+	disk(model, c, M.CircleDiameter - 3.2, topY + 0.05, matColor, "InnerArea")
+	-- центральный круг 10 футов
+	disk(model, c, M.CenterCircle + 0.3, topY + 0.06, Color3.fromRGB(245, 245, 245), "CenterLine")
+	disk(model, c, M.CenterCircle, topY + 0.07, accent, "Center")
+	-- стартовые линии: зелёная и красная, 3 фута, в 1 футе друг от друга
+	part({
+		Name = "StartGreen",
+		Size = Vector3.new(3, 0.04, 0.16),
+		CFrame = CFrame.new(c + Vector3.new(0, topY + 0.09, -0.5)),
+		Color = Color3.fromRGB(30, 170, 60),
+		CanCollide = false, CanQuery = false, CanTouch = false,
+		Material = Enum.Material.Neon,
+		Parent = model,
+	})
+	part({
+		Name = "StartRed",
+		Size = Vector3.new(3, 0.04, 0.16),
+		CFrame = CFrame.new(c + Vector3.new(0, topY + 0.09, 0.5)),
+		Color = Color3.fromRGB(220, 30, 30),
+		CanCollide = false, CanQuery = false, CanTouch = false,
+		Material = Enum.Material.Neon,
+		Parent = model,
+	})
+	-- логотип школы по углам ковра
+	for i, off in ipairs({ Vector3.new(-15.5, 0, -15.5), Vector3.new(15.5, 0, 15.5) }) do
+		local logo = part({
+			Name = "Logo" .. i,
+			Size = Vector3.new(9, 0.02, 3),
+			CFrame = CFrame.new(c + off + Vector3.new(0, topY + 0.02, 0)) * CFrame.Angles(0, math.rad(i == 1 and 45 or -135), 0),
+			Transparency = 1,
+			CanCollide = false, CanQuery = false, CanTouch = false,
+			Parent = model,
+		})
+		label(logo, Enum.NormalId.Top, schoolName, accent)
+	end
+	-- столик секретаря
+	local tbl = part({
+		Name = "ScoreTable",
+		Size = Vector3.new(10, 3, 2.5),
+		CFrame = CFrame.new(c + Vector3.new(0, 1.5, M.Size / 2 + 4)),
+		Color = Color3.fromRGB(40, 40, 46),
+		Parent = model,
+	})
+	label(tbl, Enum.NormalId.Front, "MAT " .. index, Color3.fromRGB(255, 255, 255))
+	return CFrame.new(c + Vector3.new(0, topY, 0))
+end
+
+function Arena.Build(matCount)
+	local folder = Instance.new("Folder")
+	folder.Name = "Arena"
+	folder.Parent = workspace
+
+	local spacing = Config.Mat.Size + 8
+	local width = spacing * matCount + 30
+	local depth = 110
+
+	-- пол (паркет)
+	part({
+		Name = "Floor",
+		Size = Vector3.new(width, 2, depth),
+		CFrame = CFrame.new(0, -1, 0),
+		Color = Color3.fromRGB(196, 150, 96),
+		Material = Enum.Material.WoodPlanks,
+		Parent = folder,
+	})
+	-- стены
+	local wallColor = Color3.fromRGB(225, 222, 212)
+	local h = 40
+	part({ Name = "WallN", Size = Vector3.new(width, h, 2), CFrame = CFrame.new(0, h / 2, -depth / 2), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
+	part({ Name = "WallS", Size = Vector3.new(width, h, 2), CFrame = CFrame.new(0, h / 2, depth / 2), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
+	part({ Name = "WallW", Size = Vector3.new(2, h, depth), CFrame = CFrame.new(-width / 2, h / 2, 0), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
+	part({ Name = "WallE", Size = Vector3.new(2, h, depth), CFrame = CFrame.new(width / 2, h / 2, 0), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
+	part({ Name = "Ceiling", Size = Vector3.new(width, 1, depth), CFrame = CFrame.new(0, h + 0.5, 0), Color = Color3.fromRGB(70, 70, 78), Parent = folder })
+
+	-- полоса школьных цветов на стенах
+	part({ Name = "StripeN", Size = Vector3.new(width, 3, 0.4), CFrame = CFrame.new(0, 9, -depth / 2 + 1.2), Color = Color3.fromRGB(122, 28, 44), Parent = folder })
+
+	-- баннер
+	local banner = part({
+		Name = "Banner",
+		Size = Vector3.new(60, 8, 0.3),
+		CFrame = CFrame.new(0, 24, -depth / 2 + 1.2),
+		Color = Color3.fromRGB(122, 28, 44),
+		Parent = folder,
+	})
+	label(banner, Enum.NormalId.Back, "WOLVES WRESTLING", Color3.fromRGB(250, 205, 60))
+	label(banner, Enum.NormalId.Front, "WOLVES WRESTLING", Color3.fromRGB(250, 205, 60))
+
+	-- трибуны (ступени) вдоль южной стены
+	for row = 0, 5 do
+		part({
+			Name = "Bleacher" .. row,
+			Size = Vector3.new(width - 20, 1.6 * (row + 1), 4),
+			CFrame = CFrame.new(0, 0.8 * (row + 1), depth / 2 - 26 + row * 4),
+			Color = row % 2 == 0 and Color3.fromRGB(150, 150, 158) or Color3.fromRGB(120, 120, 128),
+			Material = Enum.Material.DiamondPlate,
+			Parent = folder,
+		})
+	end
+
+	-- светильники
+	for i = -2, 2 do
+		for j = -1, 1 do
+			local lamp = part({
+				Name = "Lamp",
+				Size = Vector3.new(6, 0.5, 6),
+				CFrame = CFrame.new(i * (width / 5), h - 1, j * 30),
+				Color = Color3.fromRGB(255, 250, 235),
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+				Parent = folder,
+			})
+			local l = Instance.new("SurfaceLight")
+			l.Face = Enum.NormalId.Bottom
+			l.Brightness = 1.4
+			l.Range = 60
+			l.Angle = 120
+			l.Color = Color3.fromRGB(255, 246, 228)
+			l.Parent = lamp
+		end
+	end
+
+	Lighting.ClockTime = 14
+	Lighting.Brightness = 1.5
+	Lighting.Ambient = Color3.fromRGB(110, 106, 100)
+	Lighting.OutdoorAmbient = Color3.fromRGB(130, 128, 122)
+	Lighting.EnvironmentDiffuseScale = 0.4
+	Lighting.EnvironmentSpecularScale = 0.2
+	Lighting.GlobalShadows = true
+
+	local mats = {}
+	local schools = {
+		{ "WOLVES", Color3.fromRGB(122, 28, 44), Color3.fromRGB(250, 205, 60) },
+		{ "TIGERS", Color3.fromRGB(26, 46, 110), Color3.fromRGB(245, 140, 30) },
+		{ "EAGLES", Color3.fromRGB(28, 90, 52), Color3.fromRGB(240, 240, 240) },
+		{ "RAMS", Color3.fromRGB(60, 60, 66), Color3.fromRGB(230, 40, 40) },
+	}
+	local startX = -spacing * (matCount - 1) / 2
+	for i = 1, matCount do
+		local s = schools[(i - 1) % #schools + 1]
+		local center = Vector3.new(startX + (i - 1) * spacing, 0, -8)
+		mats[i] = buildMat(folder, center, i, s[1], s[2], s[3])
+	end
+
+	-- точка, где появляются зрители
+	local spawnPos = CFrame.new(0, 10, depth / 2 - 14)
+	return mats, spawnPos
+end
+
+return Arena
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="12">
+        <Properties>
+          <string name="Name">BotAI</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Спарринг-бот. Жмёт те же «кнопки», что и игрок (через Match:HandleInput),
+-- поэтому подчиняется тем же таймингам. Уровень 1-3 меняет реакцию и точность.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Moves = require(Shared:WaitForChild("Moves"))
+
+local BotAI = {}
+BotAI.__index = BotAI
+
+local LEVELS = {
+	[1] = { react = { 0.3, 0.5 }, correct = 0.5, defendChance = 0.6, parry = 0.12, clear = 0.3,
+		shotEvery = { 3.5, 6.5 }, goBehind = 0.3, punish = 0.3, speed = 0.75 },
+	[2] = { react = { 0.2, 0.36 }, correct = 0.75, defendChance = 0.85, parry = 0.3, clear = 0.55,
+		shotEvery = { 2.2, 4.5 }, goBehind = 0.6, punish = 0.6, speed = 0.9 },
+	[3] = { react = { 0.13, 0.26 }, correct = 0.92, defendChance = 0.97, parry = 0.5, clear = 0.8,
+		shotEvery = { 1.4, 3.2 }, goBehind = 0.9, punish = 0.9, speed = 1 },
+}
+
+local function rnd(a, b)
+	return a + math.random() * (b - a)
+end
+
+local function flat(v)
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+function BotAI.new(w, match)
+	local self = setmetatable({}, BotAI)
+	self.w = w
+	self.match = match
+	self.vel = Vector3.zero
+	self.yaw = 0
+	self.circle = 1
+	self.wantDist = 4.8
+	self.nextThink = 0
+	local t = workspace:GetServerTimeNow()
+	self.nextShot = t + 2.5
+	self.nextHand = t + 1.2
+	return self
+end
+
+function BotAI:Level()
+	return LEVELS[self.match.botLevel] or LEVELS[2]
+end
+
+function BotAI:Press(action, at)
+	local match, w = self.match, self.w
+	match:After(at, function()
+		if match.slots[w.corner] == w then
+			match:HandleInput(w, action, workspace:GetServerTimeNow())
+		end
+	end)
+end
+
+-- Соперник начал проход: решаем, успеем ли и чем защищаться
+function BotAI:OnOpponentShot(shot)
+	local L = self:Level()
+	if math.random() > L.defendChance then
+		return
+	end
+	local best
+	if shot.name == "SingleLeg" then
+		best = "Downblock"
+	elseif shot.name == "DoubleLeg" then
+		best = "Sprawl"
+	else
+		best = math.random() < 0.6 and "Sprawl" or "Downblock"
+	end
+	local pick = best
+	if math.random() > L.correct then
+		pick = (best == "Sprawl") and "Downblock" or "Sprawl"
+	end
+	local react = rnd(L.react[1], L.react[2])
+	self:Press(pick, shot.t0 + react)
+end
+
+function BotAI:OnOpponentAction(name, t0)
+	local L = self:Level()
+	if name == "Reach" and math.random() < L.parry then
+		self:Press("Hand", t0 + rnd(0.07, 0.2))
+	elseif name == "Snap" and math.random() < L.parry * 0.8 then
+		self:Press("Hand", t0 + rnd(0.06, 0.2))
+	end
+end
+
+function BotAI:OnSeq(seq, role)
+	local L = self:Level()
+	if role == "D" and seq.def.goBehind and math.random() < L.goBehind then
+		local gb = seq.def.goBehind
+		self:Press("Hand", seq.t0 + rnd(gb[1] + 0.05, math.min(gb[2] - 0.05, gb[1] + 0.45)))
+	end
+end
+
+function BotAI:PickShot(dist)
+	local w = self.w
+	local options = {}
+	for name, m in pairs(Moves.Shots) do
+		if dist >= m.range[1] and dist <= m.range[2] - 0.4 then
+			local weight = 1
+			if name == "HighCrotch" and w.tie then
+				weight = 3
+			end
+			if name == "DoubleLeg" and dist > 5.5 then
+				weight = 2
+			end
+			table.insert(options, { name, weight })
+		end
+	end
+	if #options == 0 then
+		return nil
+	end
+	local total = 0
+	for _, o in ipairs(options) do
+		total = total + o[2]
+	end
+	local r = math.random() * total
+	for _, o in ipairs(options) do
+		r = r - o[2]
+		if r <= 0 then
+			return o[1]
+		end
+	end
+	return options[1][1]
+end
+
+function BotAI:Update(dt, t)
+	local w, match = self.w, self.match
+	local root, hum = w.root, w.hum
+	if not root or not root.Parent then
+		return
+	end
+	if match.seq or match.resetting or root.Anchored then
+		local lv = root.CFrame.LookVector
+		self.yaw = math.atan2(-lv.X, -lv.Z)
+		self.vel = Vector3.zero
+		-- после свистка не стреляем мгновенно
+		local L0 = self:Level()
+		self.nextShot = math.max(self.nextShot, t + rnd(0.9, 1.6) + L0.shotEvery[1] * 0.3)
+		self.nextHand = math.max(self.nextHand, t + rnd(0.4, 1.0))
+		hum:Move(Vector3.zero)
+		return
+	end
+	local opp = match:Other(w)
+	if not opp or not opp.root then
+		hum:Move(Vector3.zero)
+		return
+	end
+	local L = self:Level()
+	local pos = root.Position
+	local to = flat(opp.root.Position - pos)
+	local dist = to.Magnitude
+	local dir = dist > 0.01 and to.Unit or flat(root.CFrame.LookVector).Unit
+	local right = dir:Cross(Vector3.yAxis)
+
+	-- разворот к сопернику (во время прохода направление зафиксировано)
+	if not w.shot or (t - w.shot.t0) < w.shot.windup then
+		local targetYaw = math.atan2(-dir.X, -dir.Z)
+		local d = (targetYaw - self.yaw + math.pi) % (2 * math.pi) - math.pi
+		self.yaw = self.yaw + d * math.min(1, dt * Config.Move.TurnRate)
+	end
+	root.CFrame = CFrame.new(pos) * CFrame.Angles(0, self.yaw, 0)
+	local fwd = root.CFrame.LookVector
+
+	local desired = Vector3.zero
+	if w.shot then
+		-- проход: подшаг на смене уровня, потом рывок до контакта
+		local m = w.shot.def
+		local rel = t - w.shot.t0
+		if rel < w.shot.windup then
+			desired = fwd * m.windupStep
+		elseif t < w.shot.contact then
+			local remain = math.max(0, dist - m.contactDist)
+			desired = fwd * math.clamp(remain / math.max(0.03, w.shot.contact - t), 0, 26)
+		end
+		self.vel = desired
+	elseif t < w.lockUntil then
+		self.vel = Vector3.zero
+		if w.action == "Sprawl" and t - w.actionT0 < 0.15 then
+			self.vel = -fwd * 6
+		end
+	else
+		-- «танец» в стойке: держим дистанцию и кружим
+		if t >= self.nextThink then
+			self.nextThink = t + rnd(0.6, 1.6)
+			self.wantDist = rnd(3.9, 5.6)
+			if math.random() < 0.35 then
+				self.circle = -self.circle
+			end
+			if math.random() < 0.2 then
+				self.circle = 0
+			end
+		end
+		local radial = math.clamp((dist - self.wantDist) * 2.2, -1, 1)
+		desired = dir * radial * 5.5 + right * self.circle * 3.2
+		-- не выходить за круг
+		local fromCenter = flat(pos - match.center.Position)
+		if fromCenter.Magnitude > Config.Mat.CircleDiameter / 2 - 3 then
+			desired = desired - fromCenter.Unit * 6
+		end
+		desired = desired * L.speed
+		local a = (desired.Magnitude > self.vel.Magnitude) and Config.Move.Accel or Config.Move.Decel
+		local diff = desired - self.vel
+		local step = a * dt
+		if diff.Magnitude <= step then
+			self.vel = desired
+		else
+			self.vel = self.vel + diff.Unit * step
+		end
+		-- не залезать в соперника
+		local minSep = (w.tie or opp.tie) and Config.Move.TieSeparation or Config.Move.MinSeparation
+		if dist < minSep and not opp.shot then
+			self.vel = self.vel - dir * (minSep - dist) * 10
+		end
+
+		-- решения
+		if t >= w.busyUntil and not opp.shot then
+			local oppVulnerable = (opp.action == "Whiff" or opp.action == "Stunned" or opp.action == "Snapped"
+				or opp.action == "Sprawl" or opp.action == "Downblock") and t < opp.busyUntil - 0.15
+			if oppVulnerable and math.random() < L.punish * dt * 6 then
+				local s = self:PickShot(dist)
+				if s then
+					match:HandleInput(w, s, t)
+					self.nextShot = t + rnd(L.shotEvery[1], L.shotEvery[2])
+				end
+			elseif t >= self.nextShot then
+				local s = self:PickShot(dist)
+				if s then
+					match:HandleInput(w, s, t)
+				end
+				self.nextShot = t + rnd(L.shotEvery[1], L.shotEvery[2]) * (s and 1 or 0.3)
+			elseif dist < Config.Hands.TieRange and t >= self.nextHand then
+				self.nextHand = t + rnd(0.7, 2.0)
+				if opp.tie and math.random() < L.clear then
+					match:HandleInput(w, "Hand", t)
+				elseif w.tie and math.random() < 0.55 then
+					match:HandleInput(w, "Hand", t)
+				elseif not w.tie and not opp.tie and math.random() < 0.6 then
+					match:HandleInput(w, "Hand", t)
+				end
+			end
+		end
+	end
+
+	local speed = self.vel.Magnitude
+	if speed > 0.05 then
+		hum.WalkSpeed = speed
+		hum:Move(self.vel.Unit)
+	else
+		hum:Move(Vector3.zero)
+	end
+end
+
+return BotAI
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="13">
+        <Properties>
+          <string name="Name">CharacterFactory</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Физический «персонаж» — невидимая капсула (корень + Humanoid).
+-- Видимое блочное тело рисует каждый клиент сам (src/client/Visuals.lua),
+-- поэтому никакие анимации Roblox, R6/R15 или аватары не мешают.
+local PhysicsService = game:GetService("PhysicsService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local CharacterFactory = {}
+
+local GROUP = "Wrestler"
+
+function CharacterFactory.SetupCollisionGroups()
+	pcall(function()
+		PhysicsService:RegisterCollisionGroup(GROUP)
+	end)
+	-- борцы не толкают друг друга физикой: дистанцию держит наш контроллер
+	PhysicsService:CollisionGroupSetCollidable(GROUP, GROUP, false)
+end
+
+function CharacterFactory.Make(name)
+	local C = Config.Character
+	local model = Instance.new("Model")
+	model.Name = name or "Wrestler"
+
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = C.RootSize
+	root.Transparency = 1
+	root.CanCollide = true
+	root.CanTouch = false
+	root.CollisionGroup = GROUP
+	root.CFrame = CFrame.new(0, C.GroundOffset, 0)
+	root.Parent = model
+
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1, 1, 1)
+	head.Transparency = 1
+	head.CanCollide = false
+	head.CanTouch = false
+	head.CanQuery = false
+	head.Massless = true
+	head.CollisionGroup = GROUP
+	head.CFrame = root.CFrame * CFrame.new(0, 1.6, 0)
+	head.Parent = model
+
+	local neck = Instance.new("Motor6D")
+	neck.Name = "Neck"
+	neck.Part0 = root
+	neck.Part1 = head
+	neck.C0 = CFrame.new(0, 1.6, 0)
+	neck.Parent = root
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R15
+	hum.HipHeight = C.HipHeight
+	hum.WalkSpeed = 0
+	hum.UseJumpPower = true
+	hum.JumpPower = 0
+	hum.AutoRotate = false
+	hum.RequiresNeck = false
+	hum.BreakJointsOnDeath = false
+	hum.MaxHealth = 1e6
+	hum.Health = 1e6
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	hum.Parent = model
+
+	model.PrimaryPart = root
+	return model
+end
+
+return CharacterFactory
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="14">
+        <Properties>
+          <string name="Name">Main</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Точка входа сервера: строим зал, персонажа-капсулу, ковры и раздаём игроков по коврам.
+-- Один игрок на ковре -> против спарринг-бота. Второй игрок занимает место бота.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local StarterPlayer = game:GetService("StarterPlayer")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared:WaitForChild("Net"))
+
+local Arena = require(script.Parent.Arena)
+local CharacterFactory = require(script.Parent.CharacterFactory)
+local Match = require(script.Parent.Match)
+
+local MAT_COUNT = 2
+
+Players.CharacterAutoLoads = false
+CharacterFactory.SetupCollisionGroups()
+
+-- Персонаж-капсула для всех игроков
+local template = CharacterFactory.Make("StarterCharacter")
+local old = StarterPlayer:FindFirstChild("StarterCharacter")
+if old then
+	old:Destroy()
+end
+template.Parent = StarterPlayer
+
+local InputRemote = Net.Get("Input")
+Net.Get("Event")
+
+local matCFs, spectatorSpawn = Arena.Build(MAT_COUNT)
+local matches = {}
+for i, cf in ipairs(matCFs) do
+	matches[i] = Match.new(i, cf)
+end
+
+local byPlayer = {} -- player -> {match, w}
+
+local function assign(player)
+	-- 1) ковёр, где человек тренируется с ботом -> заменяем бота
+	for _, m in ipairs(matches) do
+		if m:HumanCount() == 1 and m:BotWrestler() then
+			m:RemoveBot()
+			return m
+		end
+	end
+	-- 2) пустой ковёр -> человек + бот
+	for _, m in ipairs(matches) do
+		if m:HumanCount() == 0 then
+			return m, true
+		end
+	end
+	return nil
+end
+
+local function onCharacter(player, character)
+	local info = byPlayer[player]
+	if info and info.w then
+		info.match:RemoveWrestler(info.w)
+		info.w = nil
+	end
+	local m, withBot = assign(player)
+	if not m then
+		-- мест нет — зритель на трибуне
+		character:PivotTo(spectatorSpawn)
+		byPlayer[player] = { match = nil }
+		return
+	end
+	local w = m:AddWrestler(character, player, false)
+	byPlayer[player] = { match = m, w = w }
+	if withBot then
+		m:SpawnBot()
+	end
+end
+
+local function setupPlayer(player)
+	player.CharacterAdded:Connect(function(character)
+		character:WaitForChild("HumanoidRootPart")
+		onCharacter(player, character)
+	end)
+	player:LoadCharacter()
+end
+
+Players.PlayerAdded:Connect(setupPlayer)
+
+Players.PlayerRemoving:Connect(function(player)
+	local info = byPlayer[player]
+	byPlayer[player] = nil
+	if info and info.match and info.w then
+		local m = info.match
+		m:RemoveWrestler(info.w)
+		if m:HumanCount() == 1 and not m:BotWrestler() then
+			m:SpawnBot()
+		end
+	end
+end)
+
+InputRemote.OnServerEvent:Connect(function(player, action, stamp)
+	if type(action) ~= "string" then
+		return
+	end
+	local info = byPlayer[player]
+	if not info or not info.match or not info.w then
+		return
+	end
+	info.match:HandleInput(info.w, action, stamp)
+end)
+
+RunService.Heartbeat:Connect(function(dt)
+	for _, m in ipairs(matches) do
+		m:Update(dt)
+	end
+end)
+
+for _, p in ipairs(Players:GetPlayers()) do
+	task.spawn(setupPlayer, p)
+end
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="15">
+        <Properties>
+          <string name="Name">Match</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Логика одной схватки на одном ковре (сервер — единственный судья).
+-- Нейтральная стойка: хендфайт, проходы (single / double / high crotch), защиты (спрол / даунблок).
+-- Исход прохода решается в момент контакта по окнам тайминга из Moves.lua.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Moves = require(Shared:WaitForChild("Moves"))
+local Net = require(Shared:WaitForChild("Net"))
+
+local CharacterFactory = require(script.Parent.CharacterFactory)
+local BotAI = require(script.Parent.BotAI)
+
+local EventRemote = Net.Get("Event")
+
+local Match = {}
+Match.__index = Match
+
+local function now()
+	return workspace:GetServerTimeNow()
+end
+
+local function flatDist(a, b)
+	local d = a.Position - b.Position
+	return Vector3.new(d.X, 0, d.Z).Magnitude
+end
+
+function Match.new(id, centerCF)
+	local self = setmetatable({}, Match)
+	self.id = id
+	self.center = centerCF
+	self.slots = { A = nil, B = nil }
+	self.adv = 0 -- преимущество в руках с точки зрения угла A (-100..100)
+	self.score = { A = 0, B = 0 }
+	self.seq = nil
+	self.timers = {}
+	self.resetting = false
+	self.botLevel = 2
+	self.pubT = 0
+
+	local root = ReplicatedStorage:FindFirstChild("Matches")
+	if not root then
+		root = Instance.new("Folder")
+		root.Name = "Matches"
+		root.Parent = ReplicatedStorage
+	end
+	local f = Instance.new("Folder")
+	f.Name = "Mat" .. id
+	f:SetAttribute("MatchId", id)
+	f.Parent = root
+	self.folder = f
+	self:Publish(true)
+	return self
+end
+
+------------------------------------------------------------------------------------------
+-- Участники
+------------------------------------------------------------------------------------------
+function Match:Other(w)
+	if w == self.slots.A then
+		return self.slots.B
+	end
+	return self.slots.A
+end
+
+function Match:FreeCorner()
+	if not self.slots.A then
+		return "A"
+	elseif not self.slots.B then
+		return "B"
+	end
+	return nil
+end
+
+function Match:HumanCount()
+	local n = 0
+	for _, w in pairs(self.slots) do
+		if w and not w.isBot then
+			n = n + 1
+		end
+	end
+	return n
+end
+
+function Match:BotWrestler()
+	for _, w in pairs(self.slots) do
+		if w and w.isBot then
+			return w
+		end
+	end
+	return nil
+end
+
+function Match:AddWrestler(model, player, isBot)
+	local corner = self:FreeCorner()
+	if not corner then
+		return nil
+	end
+	local w = {
+		match = self,
+		corner = corner,
+		model = model,
+		root = model:WaitForChild("HumanoidRootPart"),
+		hum = model:WaitForChild("Humanoid"),
+		player = player,
+		isBot = isBot,
+		name = player and player.DisplayName or "Sparring Bot",
+		busyUntil = 0,
+		lockUntil = 0,
+		action = nil,
+		actionT0 = 0,
+		actionId = 0,
+		tie = false,
+		snappedUntil = 0,
+		shot = nil,
+		defense = nil,
+	}
+	self.slots[corner] = w
+	model:SetAttribute("Wrestler", true)
+	model:SetAttribute("Corner", corner)
+	model:SetAttribute("MatchId", self.id)
+	model:SetAttribute("DisplayName", w.name)
+	model:SetAttribute("Skin", isBot and 3 or ((player.UserId % 4) + 1))
+	model:SetAttribute("Tie", false)
+	CollectionService:AddTag(model, "Wrestler")
+	if isBot then
+		w.bot = BotAI.new(w, self)
+	end
+	self:LinkOpponents()
+	self.score = { A = 0, B = 0 }
+	self.adv = 0
+	self:Publish(true)
+	self:Reset(nil, true)
+	return w
+end
+
+function Match:RemoveWrestler(w)
+	if not w then
+		return
+	end
+	if self.slots[w.corner] == w then
+		self.slots[w.corner] = nil
+	end
+	if w.isBot and w.model then
+		w.model:Destroy()
+	elseif w.model and w.model.Parent then
+		CollectionService:RemoveTag(w.model, "Wrestler")
+		w.model:SetAttribute("Wrestler", false)
+	end
+	self.seq = nil
+	self.resetting = false
+	self.timers = {}
+	self:LinkOpponents()
+	self.score = { A = 0, B = 0 }
+	self.adv = 0
+	self:Publish(true)
+end
+
+function Match:LinkOpponents()
+	for _, corner in ipairs({ "A", "B" }) do
+		local w = self.slots[corner]
+		if w and w.model then
+			local ov = w.model:FindFirstChild("Opponent")
+			if not ov then
+				ov = Instance.new("ObjectValue")
+				ov.Name = "Opponent"
+				ov.Parent = w.model
+			end
+			local o = self:Other(w)
+			ov.Value = o and o.model or nil
+		end
+	end
+	local A, B = self.slots.A, self.slots.B
+	self.folder:SetAttribute("NameA", A and A.name or "")
+	self.folder:SetAttribute("NameB", B and B.name or "")
+	self.folder:SetAttribute("HasBot", self:BotWrestler() ~= nil)
+end
+
+function Match:SpawnBot()
+	if self:BotWrestler() or not self:FreeCorner() then
+		return
+	end
+	local model = CharacterFactory.Make("SparringBot")
+	model.Parent = workspace
+	model.PrimaryPart:SetNetworkOwner(nil)
+	self:AddWrestler(model, nil, true)
+end
+
+function Match:RemoveBot()
+	local b = self:BotWrestler()
+	if b then
+		self:RemoveWrestler(b)
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Вспомогательное
+------------------------------------------------------------------------------------------
+function Match:Broadcast(payload)
+	payload.m = self.id
+	EventRemote:FireAllClients(payload)
+end
+
+function Match:Fx(text, w, kind)
+	self:Broadcast({ type = "Fx", text = text, w = w and w.model or nil, kind = kind })
+end
+
+function Match:After(t, fn)
+	table.insert(self.timers, { time = t, fn = fn })
+end
+
+function Match:AdvFor(w)
+	return (w.corner == "A") and self.adv or -self.adv
+end
+
+function Match:AddAdv(w, amount)
+	local s = (w.corner == "A") and 1 or -1
+	self.adv = math.clamp(self.adv + s * amount, -100, 100)
+end
+
+function Match:SetTie(w, value)
+	w.tie = value
+	if w.model then
+		w.model:SetAttribute("Tie", value)
+	end
+end
+
+function Match:SetAction(w, name, t0, busy, lockMove, speed)
+	w.actionId = w.actionId + 1
+	w.action = name
+	w.actionT0 = t0
+	w.busyUntil = t0 + busy
+	w.lockUntil = t0 + (lockMove or 0)
+	self:Broadcast({ type = "Act", w = w.model, a = name, t0 = t0, speed = speed or 1, id = w.actionId })
+	if w.bot == nil then
+		local o = self:Other(w)
+		if o and o.bot then
+			o.bot:OnOpponentAction(name, t0)
+		end
+	end
+	return w.actionId
+end
+
+function Match:Reject(w, a)
+	if w.player then
+		EventRemote:FireClient(w.player, { type = "Reject", a = a, m = self.id })
+	end
+end
+
+function Match:Publish(force)
+	local t = now()
+	if not force and t - self.pubT < 0.1 then
+		return
+	end
+	self.pubT = t
+	local f = self.folder
+	f:SetAttribute("ScoreA", self.score.A)
+	f:SetAttribute("ScoreB", self.score.B)
+	f:SetAttribute("Adv", math.floor(self.adv + 0.5))
+	f:SetAttribute("BotLevel", self.botLevel)
+end
+
+function Match:Freeze(w, cf)
+	local r = w.root
+	r.Anchored = true
+	r.AssemblyLinearVelocity = Vector3.zero
+	r.CFrame = cf
+	if w.hum then
+		w.hum:Move(Vector3.zero)
+	end
+end
+
+function Match:Release(w)
+	local r = w.root
+	if not r or not r.Parent then
+		return
+	end
+	r.Anchored = false
+	pcall(function()
+		if w.player then
+			r:SetNetworkOwner(w.player)
+		else
+			r:SetNetworkOwner(nil)
+		end
+	end)
+end
+
+function Match:ClearState(w)
+	w.shot = nil
+	w.defense = nil
+	w.reachPending = false
+	w.snapPending = false
+	w.snappedUntil = 0
+	w.action = nil
+	w.actionId = w.actionId + 1
+	self:SetTie(w, false)
+end
+
+function Match:StartCF(corner)
+	local g = Config.Character.GroundOffset
+	local off = Config.Mat.StartLineOffset
+	local c = self.center.Position + Vector3.new(0, g, 0)
+	local mine = c + Vector3.new(0, 0, corner == "A" and off or -off)
+	local other = c + Vector3.new(0, 0, corner == "A" and -off or off)
+	return CFrame.lookAt(mine, other)
+end
+
+-- Развести борцов на стартовые линии (после тейкдауна, выхода за ковёр и т.п.)
+function Match:Reset(text, instant)
+	if self.resetting and not instant then
+		return
+	end
+	self.resetting = true
+	local t = now()
+	self:Broadcast({ type = "Reset", t0 = t, text = text })
+	local myEpoch = (self.resetEpoch or 0) + 1
+	self.resetEpoch = myEpoch
+	self:After(t + (instant and 0.05 or 0.45), function()
+		if self.resetEpoch ~= myEpoch then
+			return
+		end
+		self.seq = nil
+		local ws = {}
+		for corner, w in pairs(self.slots) do
+			if w then
+				self:ClearState(w)
+				w.busyUntil = now() + 0.3
+				w.lockUntil = now() + 0.3
+				self:Freeze(w, self:StartCF(corner))
+				table.insert(ws, w.model)
+			end
+		end
+		self:Broadcast({ type = "Neutral", ws = ws })
+		self:After(now() + 0.15, function()
+			for _, w in pairs(self.slots) do
+				if w then
+					self:Release(w)
+				end
+			end
+		end)
+		self:After(now() + 0.35, function()
+			if self.resetEpoch == myEpoch then
+				self.resetting = false
+			end
+		end)
+	end)
+end
+
+function Match:AddScore(w, pts)
+	self.score[w.corner] = self.score[w.corner] + pts
+	self:Publish(true)
+end
+
+------------------------------------------------------------------------------------------
+-- Ввод
+------------------------------------------------------------------------------------------
+function Match:HandleInput(w, a, stamp)
+	local t0 = now()
+	local t = t0
+	if type(stamp) == "number" and stamp == stamp then
+		t = math.clamp(stamp, t0 - Config.Net.MaxLagComp, t0)
+	end
+	if a == "BotLevel" then
+		if type(stamp) == "number" then
+			self.botLevel = math.clamp(math.floor(stamp), 1, 3)
+			self:Publish(true)
+		end
+		return
+	end
+	local opp = self:Other(w)
+	if not opp then
+		return self:Reject(w, a)
+	end
+	if self.seq then
+		if a == "Hand" then
+			self:TryGoBehind(w, t)
+		end
+		return
+	end
+	if self.resetting then
+		return self:Reject(w, a)
+	end
+	if t < w.busyUntil - Config.Net.BusyTolerance then
+		return self:Reject(w, a)
+	end
+	if Moves.Shots[a] then
+		self:StartShot(w, opp, a, t)
+	elseif a == "Sprawl" or a == "Downblock" then
+		self:StartDefense(w, a, t)
+	elseif a == "Hand" then
+		self:HandAction(w, opp, t)
+	else
+		self:Reject(w, a)
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Проходы и защиты
+------------------------------------------------------------------------------------------
+function Match:StartShot(w, opp, name, t)
+	local m = Moves.Shots[name]
+	local scale = 1 - Config.Hands.WindupBonusAtMax * math.max(0, self:AdvFor(w)) / 100
+	if name == "HighCrotch" and w.tie and m.tieWindupScale then
+		scale = scale * m.tieWindupScale
+	end
+	local windup = m.windup * scale
+	local contact = t + windup + m.shoot
+	local speed = (m.windup + m.shoot) / (windup + m.shoot)
+	self:SetTie(w, false)
+	w.defense = nil
+	w.reachPending = false
+	w.snapPending = false
+	local id = self:SetAction(w, name, t, windup + m.shoot + 2, windup + m.shoot + 2, speed)
+	w.shot = { name = name, t0 = t, windup = windup, contact = contact, id = id, def = m }
+	self:After(contact + Config.Net.ResolveGrace, function()
+		self:ResolveShot(w, id)
+	end)
+	if opp.bot then
+		opp.bot:OnOpponentShot(w.shot)
+	end
+end
+
+function Match:StartDefense(w, name, t)
+	local d = Moves.Actions[name]
+	self:SetTie(w, false)
+	w.defense = { name = name, t = t }
+	self:SetAction(w, name, t, d.busy, d.lockMove)
+end
+
+function Match:Whiff(w)
+	local d = Moves.Actions.Whiff
+	self:SetAction(w, "Whiff", now(), d.busy, d.lockMove)
+end
+
+function Match:ResolveShot(w, id)
+	if w.actionId ~= id or not w.shot then
+		return
+	end
+	local shot = w.shot
+	w.shot = nil
+	local opp = self:Other(w)
+	if not opp or self.seq or self.resetting then
+		w.busyUntil = now()
+		w.lockUntil = now()
+		return
+	end
+	local m = shot.def
+	local dist = flatDist(w.root, opp.root)
+	if dist > m.reachOk then
+		self:Whiff(w)
+		self:AddAdv(opp, 10)
+		self:Fx("WHIFF", w, "miss")
+		return
+	end
+
+	local result, perfect, timing = nil, false, nil
+	local def = opp.defense
+	if def and m.defense[def.name] then
+		local win = m.defense[def.name]
+		local scale = 1 - Config.Hands.DefenseWindowPenaltyAtMax * math.max(0, self:AdvFor(w)) / 100
+		if shot.contact < opp.snappedUntil then
+			scale = scale * (1 - Config.Hands.SnappedDefensePenalty)
+		end
+		local early = win.late + (win.early - win.late) * scale
+		local delta = shot.contact - def.t
+		if delta >= win.late and delta <= early then
+			result = def.name
+			perfect = delta >= win.perfect[1] and delta <= win.perfect[2]
+		elseif delta > early and delta < early + 0.6 then
+			timing = "EARLY"
+		elseif delta < win.late and delta > -0.3 then
+			timing = "LATE"
+		end
+	end
+
+	if result == "Sprawl" then
+		self:AddAdv(opp, perfect and 30 or 18)
+		self:Fx(perfect and "PERFECT SPRAWL" or "SPRAWL", opp, "def")
+		self:StartSeq("Stuffed_Sprawl", w, opp)
+	elseif result == "Downblock" then
+		self:AddAdv(opp, perfect and 26 or 15)
+		self:Fx(perfect and "PERFECT DOWNBLOCK" or "DOWNBLOCK", opp, "def")
+		self:StartSeq("Stuffed_Block", w, opp)
+	else
+		if timing then
+			self:Fx(timing, opp, "timing")
+		end
+		opp.shot = nil
+		self:AddAdv(w, 25)
+		self:Fx(m.label, w, "shot")
+		self:StartSeq(m.finish, w, opp)
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Хендфайт
+------------------------------------------------------------------------------------------
+function Match:HandAction(w, opp, t)
+	local H = Config.Hands
+	local A = Moves.Actions
+
+	-- 1) отбить чужой захват шеи (парирование)
+	if opp.action == "Reach" and opp.reachPending then
+		local rel = t - opp.actionT0
+		if rel >= H.ParryFrom and rel <= H.ParryTo then
+			opp.reachPending = false
+			self:SetAction(w, "Parry", t, A.Parry.busy, 0)
+			self:SetAction(opp, "Stunned", now(), A.Stunned.busy, A.Stunned.lockMove)
+			self:AddAdv(w, H.AdvParry)
+			self:Fx("PARRY", w, "hand")
+			return
+		end
+	end
+
+	-- 2) сорвать снэп, пока соперник его готовит
+	if opp.action == "Snap" and opp.snapPending then
+		local rel = t - opp.actionT0
+		if rel <= H.SnapTime then
+			opp.snapPending = false
+			self:SetTie(opp, false)
+			self:SetAction(w, "Clear", t, A.Clear.busy, 0)
+			self:SetAction(opp, "Stunned", now(), A.Stunned.busy, A.Stunned.lockMove)
+			self:AddAdv(w, H.AdvClear + 6)
+			self:Fx("CLEARED", w, "hand")
+			return
+		end
+	end
+
+	-- 3) держу шею — снэп вниз
+	if w.tie then
+		local id = self:SetAction(w, "Snap", t, A.Snap.busy, A.Snap.lockMove)
+		w.snapPending = true
+		self:After(t + H.SnapTime, function()
+			if w.actionId ~= id or not w.snapPending then
+				return
+			end
+			w.snapPending = false
+			if self.seq or self.resetting or not w.tie then
+				return
+			end
+			local o = self:Other(w)
+			if not o or o.shot then
+				return
+			end
+			o.snappedUntil = now() + H.SnappedTime
+			o.defense = nil
+			self:SetTie(o, false)
+			self:SetAction(o, "Snapped", now(), A.Snapped.busy, A.Snapped.lockMove)
+			self:AddAdv(w, H.AdvSnap)
+			self:Fx("SNAP DOWN", w, "hand")
+		end)
+		return
+	end
+
+	-- 4) меня держат за шею — снять захват
+	if opp.tie then
+		self:SetTie(opp, false)
+		self:SetAction(w, "Clear", t, A.Clear.busy, 0)
+		self:AddAdv(w, H.AdvClear)
+		return
+	end
+
+	-- 5) захват шеи (collar tie)
+	local id = self:SetAction(w, "Reach", t, A.Reach.busy, 0)
+	w.reachPending = true
+	self:After(t + H.ReachTime, function()
+		if w.actionId ~= id or not w.reachPending then
+			return
+		end
+		w.reachPending = false
+		if self.seq or self.resetting then
+			return
+		end
+		local o = self:Other(w)
+		if not o or o.shot then
+			return
+		end
+		if flatDist(w.root, o.root) <= H.TieRange + 0.4 then
+			self:SetTie(w, true)
+			self:AddAdv(w, H.AdvReach)
+			self:Fx("COLLAR TIE", w, "hand")
+		end
+	end)
+end
+
+------------------------------------------------------------------------------------------
+-- Парные связки
+------------------------------------------------------------------------------------------
+function Match:StartSeq(name, A, D)
+	local s = Moves.Sequences[name]
+	local t = now()
+	local g = Config.Character.GroundOffset
+	local aPos, dPos = A.root.Position, D.root.Position
+	local ground = Vector3.new(aPos.X, aPos.Y - g, aPos.Z)
+	local dir = Vector3.new(dPos.X - aPos.X, 0, dPos.Z - aPos.Z)
+	if dir.Magnitude < 0.05 then
+		local lv = A.root.CFrame.LookVector
+		dir = Vector3.new(lv.X, 0, lv.Z)
+	end
+	dir = dir.Unit
+	local anchor = CFrame.lookAt(ground, ground + dir)
+	for _, w in ipairs({ A, D }) do
+		w.shot = nil
+		w.defense = nil
+		w.reachPending = false
+		w.snapPending = false
+		self:SetTie(w, false)
+		w.action = name
+		w.actionId = w.actionId + 1
+		w.busyUntil = t + s.dur + 30
+		w.lockUntil = t + s.dur + 30
+	end
+	self:Freeze(A, anchor * CFrame.new(0, g, 0))
+	self:Freeze(D, anchor * CFrame.new(0, g, -s.dDist) * CFrame.Angles(0, math.pi, 0))
+	local seq = { name = name, A = A, D = D, t0 = t, anchor = anchor, def = s }
+	self.seq = seq
+	self:Broadcast({ type = "Seq", name = name, a = A.model, d = D.model, t0 = t, anchor = anchor })
+	self:After(t + s.dur, function()
+		self:EndSeq(seq)
+	end)
+	if A.bot then
+		A.bot:OnSeq(seq, "A")
+	end
+	if D.bot then
+		D.bot:OnSeq(seq, "D")
+	end
+end
+
+function Match:TryGoBehind(w, t)
+	local seq = self.seq
+	if not seq or seq.goBehindUsed or w ~= seq.D then
+		return
+	end
+	local gb = seq.def.goBehind
+	if not gb then
+		return
+	end
+	local rel = t - seq.t0
+	if rel >= gb[1] and rel <= gb[2] then
+		seq.goBehindUsed = true
+		self:Fx("GO BEHIND", w, "shot")
+		self:StartSeq("GoBehind", seq.A, seq.D)
+	end
+end
+
+function Match:EndSeq(seq)
+	if self.seq ~= seq then
+		return
+	end
+	local s = seq.def
+	local g = Config.Character.GroundOffset
+	local function place(w, fo)
+		local cf = seq.anchor * CFrame.new(fo[1], g, -fo[2]) * CFrame.Angles(0, math.rad(fo[3]), 0)
+		w.root.CFrame = cf
+	end
+	place(seq.A, s.final.A)
+	place(seq.D, s.final.D)
+	if s.scorer then
+		local scorer = (s.scorer == "A") and seq.A or seq.D
+		self:AddScore(scorer, Config.Scoring.Takedown)
+		self:Fx("TAKEDOWN +" .. Config.Scoring.Takedown, scorer, "score")
+		self:After(now() + Config.Scoring.ResetDelay, function()
+			if self.seq == seq then
+				self:Reset()
+			end
+		end)
+	else
+		self.seq = nil
+		local t = now()
+		for _, w in ipairs({ seq.A, seq.D }) do
+			w.action = nil
+			w.busyUntil = t
+			w.lockUntil = t
+			self:Release(w)
+		end
+		self:Broadcast({ type = "Neutral", ws = { seq.A.model, seq.D.model } })
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Кадр сервера
+------------------------------------------------------------------------------------------
+function Match:Update(dt)
+	local t = now()
+	-- таймеры
+	local due = {}
+	local i = 1
+	while i <= #self.timers do
+		local tm = self.timers[i]
+		if t >= tm.time then
+			table.remove(self.timers, i)
+			table.insert(due, tm)
+		else
+			i = i + 1
+		end
+	end
+	table.sort(due, function(a, b)
+		return a.time < b.time
+	end)
+	for _, tm in ipairs(due) do
+		local ok, err = pcall(tm.fn)
+		if not ok then
+			warn("[Match] timer error:", err)
+		end
+	end
+
+	local A, B = self.slots.A, self.slots.B
+	if A and B and not self.seq and not self.resetting then
+		local dist = flatDist(A.root, B.root)
+		for _, w in ipairs({ A, B }) do
+			if w.tie then
+				if dist > Config.Hands.TieBreakDistance then
+					self:SetTie(w, false)
+				else
+					self:AddAdv(w, Config.Hands.AdvTieHoldPerSec * dt)
+				end
+			end
+		end
+		-- выход за круг -> развести в центр
+		local limit = Config.Mat.CircleDiameter / 2 + Config.Mat.OutOfBoundsGrace
+		for _, w in ipairs({ A, B }) do
+			local p = w.root.Position - self.center.Position
+			if Vector3.new(p.X, 0, p.Z).Magnitude > limit and not w.shot and not self:Other(w).shot then
+				self:Fx("OUT OF BOUNDS", nil, "info")
+				self:Reset("OUT OF BOUNDS")
+				break
+			end
+		end
+	end
+
+	-- затухание преимущества
+	local decay = Config.Hands.AdvantageDecay * dt
+	if math.abs(self.adv) <= decay then
+		self.adv = 0
+	else
+		self.adv = self.adv - decay * math.sign(self.adv)
+	end
+
+	for _, w in pairs(self.slots) do
+		if w and w.bot then
+			local ok, err = pcall(w.bot.Update, w.bot, dt, t)
+			if not ok then
+				warn("[Bot] error:", err)
+			end
+		end
+	end
+	self:Publish(false)
+end
+
+return Match
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="16">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterCharacterScripts" referent="17">
+      <Properties>
+        <string name="Name">StarterCharacterScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="18">
+        <Properties>
+          <string name="Name">Animate</string>
+          <string name="Source"><![CDATA[-- Пустой скрипт: заменяет стандартный Animate Roblox.
+-- Тело борца анимируется процедурно на клиенте (src/client/Visuals.lua).
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="StarterPlayerScripts" referent="19">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="Folder" referent="20">
+        <Properties>
+          <string name="Name">Client</string>
+        </Properties>
+        <Item class="ModuleScript" referent="21">
+          <Properties>
+            <string name="Name">CameraRig</string>
+            <string name="Source"><![CDATA[--!nonstrict
+-- Динамичная «спортивная» камера (как в волейболе/баскетболе на Roblox):
+--  * 3-е лицо: близко, через плечо, всегда держит в кадре обоих борцов;
+--    сама поворачивается за схваткой, на проходе ныряет ниже и «пинает» FOV;
+--  * 1-е лицо: из головы борца (видны свои руки в хендфайте), взгляд на соперника;
+--  * на тейкдаунах — короткий кинематографичный облёт сбоку + тряска на ударе о ковёр;
+--  * свайп/ПКМ слегка доворачивает камеру, отпустил — она возвращается сама.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Moves = require(Shared:WaitForChild("Moves"))
+local Net = require(Shared:WaitForChild("Net"))
+
+local CameraRig = {}
+CameraRig.__index = CameraRig
+
+local V = Vector3.new
+
+local function flat(v)
+	return V(v.X, 0, v.Z)
+end
+
+local function damp(a, b, k, dt)
+	return a:Lerp(b, 1 - math.exp(-k * dt))
+end
+
+local function dampN(a, b, k, dt)
+	return a + (b - a) * (1 - math.exp(-k * dt))
+end
+
+function CameraRig.new(visuals, input)
+	local self = setmetatable({}, CameraRig)
+	self.visuals = visuals
+	self.input = input
+	self.player = Players.LocalPlayer
+	self.mode = "Third"
+	self.pos = nil
+	self.focus = nil
+	self.fov = Config.Camera.BaseFov
+	self.fovKick = 0
+	self.manualYaw = 0
+	self.manualPitch = 0
+	self.shake = 0
+	self.yaw = 0
+	self.cine = nil -- {t0, until, anchor, side}
+	self.rayParams = RaycastParams.new()
+	self.rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	return self
+end
+
+function CameraRig:ToggleMode()
+	self.mode = (self.mode == "Third") and "First" or "Third"
+	local char = self.player.Character
+	if char then
+		self.visuals:SetFirstPerson(char, self.mode == "First")
+	end
+	return self.mode
+end
+
+function CameraRig:Shake(amount)
+	self.shake = math.max(self.shake, amount)
+end
+
+function CameraRig:OnEvent(ev)
+	local char = self.player.Character
+	if not char then
+		return
+	end
+	local now = Net.Now()
+	if ev.type == "Act" then
+		if Moves.Shots[ev.a] and (ev.w == char) then
+			self.fovKick = Config.Camera.ShotFovKick
+		elseif Moves.Shots[ev.a] then
+			self.fovKick = Config.Camera.ShotFovKick * 0.5
+		elseif ev.a == "Snapped" and ev.w == char then
+			self:Shake(0.35)
+		elseif ev.a == "Sprawl" then
+			self:Shake(0.15)
+		end
+	elseif ev.type == "Seq" and (ev.a == char or ev.d == char) then
+		local scoring = string.sub(ev.name, 1, 3) == "TD_" or ev.name == "GoBehind"
+		local dur = Moves.Sequences[ev.name] and Moves.Sequences[ev.name].dur or 1
+		self.cine = {
+			t0 = ev.t0,
+			untilT = ev.t0 + dur + (scoring and Config.Scoring.ResetDelay or 0.1),
+			anchor = ev.anchor,
+			side = (math.random() < 0.5) and 1 or -1,
+		}
+		local slamAt = scoring and (ev.name == "GoBehind" and 0.35 or 0.7) or 0.12
+		task.delay(math.max(0, ev.t0 + slamAt - now), function()
+			self:Shake(scoring and 0.6 or 0.3)
+		end)
+	elseif ev.type == "Neutral" then
+		for _, m in ipairs(ev.ws or {}) do
+			if m == char then
+				self.cine = nil
+			end
+		end
+	end
+end
+
+function CameraRig:Update(dt)
+	local cam = workspace.CurrentCamera
+	local char = self.player.Character
+	if not char or char:GetAttribute("Wrestler") ~= true then
+		if cam.CameraType == Enum.CameraType.Scriptable then
+			cam.CameraType = Enum.CameraType.Custom
+		end
+		return
+	end
+	local pelvis = self.visuals:PartCF(char, "Pelvis")
+	local headCF = self.visuals:PartCF(char, "Head")
+	if not pelvis or not headCF then
+		return
+	end
+	cam.CameraType = Enum.CameraType.Scriptable
+	local C = Config.Camera
+	local now = Net.Now()
+
+	local oppModel = self.visuals:Opponent(char)
+	local oppPelvis = oppModel and self.visuals:PartCF(oppModel, "Pelvis")
+	local oppHead = oppModel and self.visuals:PartCF(oppModel, "Head")
+	local me = pelvis.Position
+	local them = oppPelvis and oppPelvis.Position or (me + flat(pelvis.LookVector) * 4)
+
+	-- ручной доворот (свайп/ПКМ) — пружиной возвращается
+	local look = self.input:ConsumeLook()
+	if look.Magnitude > 0 then
+		self.manualYaw = math.clamp(self.manualYaw - look.X * 0.006, -C.MaxManualYaw, C.MaxManualYaw)
+		self.manualPitch = math.clamp(self.manualPitch - look.Y * 0.004, -0.35, 0.5)
+		self.manualHold = now + 0.8
+	elseif not self.manualHold or now > self.manualHold then
+		self.manualYaw = dampN(self.manualYaw, 0, C.ManualReturnSpeed, dt)
+		self.manualPitch = dampN(self.manualPitch, 0, C.ManualReturnSpeed, dt)
+	end
+
+	self.fovKick = dampN(self.fovKick, 0, 5, dt)
+	self.shake = dampN(self.shake, 0, 6, dt)
+
+	local targetPos, targetFocus, fov
+	local cine = self.cine
+	if cine and now > cine.untilT then
+		self.cine = nil
+		cine = nil
+	end
+
+	if self.mode == "First" and not cine then
+		local eye = (headCF * CFrame.new(0, 0.1, -0.35)).Position
+		local tgt = oppHead and oppHead.Position:Lerp(them, 0.35) or (eye + headCF.LookVector * 5)
+		local dir = (tgt - eye)
+		local yawCF = CFrame.Angles(0, self.manualYaw, 0)
+		dir = yawCF:VectorToWorldSpace(dir)
+		targetPos = eye
+		targetFocus = eye + dir.Unit * 6 + V(0, self.manualPitch * 3, 0)
+		fov = C.FirstPersonFov
+		self.pos = targetPos
+		self.focus = self.focus and damp(self.focus, targetFocus, 18, dt) or targetFocus
+	else
+		if cine then
+			-- кинематографичный облёт сбоку
+			local a = math.clamp((now - cine.t0) / (cine.untilT - cine.t0), 0, 1)
+			local mid = (me + them) / 2
+			local side = cine.anchor.RightVector * cine.side
+			local around = CFrame.Angles(0, (a - 0.5) * 0.9 * cine.side + self.manualYaw, 0):VectorToWorldSpace(side)
+			targetFocus = mid + V(0, -0.4, 0)
+			targetPos = mid + around * C.CinematicDistance + V(0, 3.2 - a * 0.8, 0)
+			fov = C.BaseFov - 6
+		else
+			-- 3-е лицо: за спиной, через плечо, оба борца в кадре
+			local back = flat(me - them)
+			if back.Magnitude < 0.2 then
+				back = -flat(pelvis.LookVector)
+			end
+			back = back.Unit
+			back = CFrame.Angles(0, self.manualYaw, 0):VectorToWorldSpace(back)
+			local right = back:Cross(Vector3.yAxis) * -1
+			local trackName = self.visuals:TrackName(char)
+			local low = (trackName and Moves.Shots[trackName]) and 1 or 0
+			local dist = C.ThirdDistance - low * 1.5
+			local sep = flat(them - me).Magnitude
+			dist = dist + math.clamp(sep - 4.5, 0, 10) * 0.3
+			targetFocus = me:Lerp(them, C.FocusTowardOpponent) + V(0, 0.6 - low * 0.7, 0)
+			targetPos = me + back * dist + V(0, C.ThirdHeight - low * 1.3 + self.manualPitch * 4, 0) + right * C.ShoulderOffset
+			fov = C.BaseFov
+		end
+		-- не залезать в стены/трибуны
+		local filter = { self.visuals.folder }
+		for _, m in ipairs(CollectionService:GetTagged("Wrestler")) do
+			table.insert(filter, m)
+		end
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p.Character then
+				table.insert(filter, p.Character)
+			end
+		end
+		self.rayParams.FilterDescendantsInstances = filter
+		local from = targetFocus
+		local hit = workspace:Raycast(from, targetPos - from, self.rayParams)
+		if hit then
+			targetPos = hit.Position + (from - targetPos).Unit * 0.6
+		end
+		self.pos = self.pos and damp(self.pos, targetPos, C.Stiffness, dt) or targetPos
+		self.focus = self.focus and damp(self.focus, targetFocus, C.LookStiffness, dt) or targetFocus
+	end
+
+	self.fov = dampN(self.fov, fov + self.fovKick, 10, dt)
+	cam.FieldOfView = self.fov
+	local cf = CFrame.lookAt(self.pos, self.focus)
+	if self.shake > 0.01 then
+		local s = self.shake
+		local t = os.clock() * 40
+		cf = cf * CFrame.new(math.noise(t, 0.3) * s * 0.4, math.noise(0.7, t) * s * 0.4, 0)
+			* CFrame.Angles(math.noise(t, 2.1) * s * 0.03, math.noise(3.3, t) * s * 0.03, math.noise(t, t) * s * 0.04)
+	end
+	cam.CFrame = cf
+	cam.Focus = CFrame.new(self.focus)
+end
+
+return CameraRig
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="22">
+          <Properties>
+            <string name="Name">Controller</string>
+            <string name="Source"><![CDATA[--!nonstrict
+-- Управление своим борцом: плавный разгон/торможение, автодоворот к сопернику,
+-- рывок на проходе, дистанция без «проникания», предсказание действий (мгновенный отклик).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Moves = require(Shared:WaitForChild("Moves"))
+local Net = require(Shared:WaitForChild("Net"))
+
+local InputRemote = Net.Get("Input")
+
+local Controller = {}
+Controller.__index = Controller
+
+local function flat(v)
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+function Controller.new(visuals, input)
+	local self = setmetatable({}, Controller)
+	self.visuals = visuals
+	self.input = input
+	self.player = Players.LocalPlayer
+	self.vel = Vector3.zero
+	self.yaw = 0
+	self.busyUntil = 0
+	self.lockUntil = 0
+	self.shot = nil
+	self.oppShotUntil = 0
+	self.inSeq = false
+	self.frozen = false
+	self.buffer = nil
+	self.pushBack = 0
+	return self
+end
+
+function Controller:SetCharacter(char)
+	self.char = char
+	self.root = char and char:WaitForChild("HumanoidRootPart", 10)
+	self.hum = char and char:WaitForChild("Humanoid", 10)
+	self.inSeq, self.frozen, self.shot = false, false, nil
+	if self.hum then
+		local S = Enum.HumanoidStateType
+		for _, st in ipairs({ S.Jumping, S.FallingDown, S.Ragdoll, S.Climbing, S.Swimming, S.Seated, S.Flying, S.PlatformStanding }) do
+			pcall(function()
+				self.hum:SetStateEnabled(st, false)
+			end)
+		end
+		self.hum.AutoRotate = false
+	end
+	if self.root then
+		local lv = self.root.CFrame.LookVector
+		self.yaw = math.atan2(-lv.X, -lv.Z)
+	end
+end
+
+function Controller:Active()
+	return self.char and self.char:GetAttribute("Wrestler") == true and self.root and self.root.Parent ~= nil
+end
+
+function Controller:Opponent()
+	local ov = self.char and self.char:FindFirstChild("Opponent")
+	local m = ov and ov.Value
+	if m and m.Parent then
+		return m, m:FindFirstChild("HumanoidRootPart")
+	end
+	return nil, nil
+end
+
+------------------------------------------------------------------------------------------
+-- Действия
+------------------------------------------------------------------------------------------
+-- Какое действие руками получится (то же правило, что на сервере)
+function Controller:PredictHand(oppModel)
+	if self.char:GetAttribute("Tie") == true then
+		return "Snap"
+	end
+	if oppModel then
+		local name, t = self.visuals:TrackName(oppModel)
+		if name == "Reach" and t >= Config.Hands.ParryFrom and t <= Config.Hands.ParryTo then
+			return "Parry"
+		end
+		if name == "Snap" and t <= Config.Hands.SnapTime then
+			return "Clear"
+		end
+		if oppModel:GetAttribute("Tie") == true then
+			return "Clear"
+		end
+	end
+	return "Reach"
+end
+
+function Controller:TryAction(name)
+	if not self:Active() then
+		return
+	end
+	local now = Net.Now()
+	if self.inSeq then
+		if name == "Hand" then
+			InputRemote:FireServer(name, now) -- заход за спину после спроула
+		end
+		return
+	end
+	if self.frozen then
+		return
+	end
+	if now < self.busyUntil then
+		-- буфер ввода: нажал чуть раньше — сработает, как только освободишься
+		self.buffer = { name = name, untilT = now + 0.18 }
+		return
+	end
+	self.buffer = nil
+	local oppModel = self:Opponent()
+	local animName = name
+	if Moves.Shots[name] then
+		local m = Moves.Shots[name]
+		self.shot = { name = name, t0 = now, windup = m.windup, contact = now + m.windup + m.shoot, def = m }
+		self.busyUntil = self.shot.contact + 2
+		self.lockUntil = self.busyUntil
+	elseif name == "Sprawl" or name == "Downblock" then
+		local d = Moves.Actions[name]
+		self.busyUntil = now + d.busy
+		self.lockUntil = now + d.lockMove
+		if name == "Sprawl" then
+			self.pushBack = now + 0.14
+		end
+	elseif name == "Hand" then
+		animName = self:PredictHand(oppModel)
+		local d = Moves.Actions[animName]
+		self.busyUntil = now + d.busy
+		self.lockUntil = now + (d.lockMove or 0)
+	else
+		return
+	end
+	self.visuals:PlayLocal(self.char, animName, now)
+	InputRemote:FireServer(name, now)
+end
+
+function Controller:OnEvent(ev)
+	if not self.char then
+		return
+	end
+	local now = Net.Now()
+	local me = self.char
+	if ev.type == "Act" then
+		if ev.w == me then
+			local d = Moves.Actions[ev.a]
+			if d then
+				self.busyUntil = math.max(self.busyUntil, ev.t0 + d.busy)
+				if ev.a == "Whiff" or ev.a == "Stunned" or ev.a == "Snapped" then
+					self.shot = nil
+					self.busyUntil = ev.t0 + d.busy
+					self.lockUntil = ev.t0 + d.lockMove
+				end
+			end
+		else
+			local oppModel = self:Opponent()
+			if ev.w == oppModel and Moves.Shots[ev.a] then
+				local m = Moves.Shots[ev.a]
+				self.oppShotUntil = ev.t0 + m.windup + m.shoot + 0.6
+			end
+		end
+	elseif ev.type == "Seq" then
+		if ev.a == me or ev.d == me then
+			self.inSeq = true
+			self.shot = nil
+			self.vel = Vector3.zero
+		end
+	elseif ev.type == "Neutral" then
+		for _, m in ipairs(ev.ws or {}) do
+			if m == me then
+				self.inSeq = false
+				self.frozen = false
+				self.shot = nil
+				self.busyUntil = now
+				self.lockUntil = now
+				self.oppShotUntil = 0
+				self.vel = Vector3.zero
+				if self.root then
+					local lv = self.root.CFrame.LookVector
+					self.yaw = math.atan2(-lv.X, -lv.Z)
+				end
+			end
+		end
+	elseif ev.type == "Reset" then
+		if me:GetAttribute("MatchId") == ev.m then
+			self.frozen = true
+			self.shot = nil
+		end
+	elseif ev.type == "Reject" then
+		self.shot = nil
+		self.busyUntil = now
+		self.lockUntil = now
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Кадр
+------------------------------------------------------------------------------------------
+function Controller:Update(dt)
+	if not self:Active() then
+		return
+	end
+	local root, hum = self.root, self.hum
+	if root.Anchored or self.inSeq then
+		self.vel = Vector3.zero
+		hum:Move(Vector3.zero)
+		local lv = root.CFrame.LookVector
+		self.yaw = math.atan2(-lv.X, -lv.Z)
+		return
+	end
+	local now = Net.Now()
+	if self.buffer then
+		if now > self.buffer.untilT then
+			self.buffer = nil
+		elseif now >= self.busyUntil then
+			local b = self.buffer
+			self.buffer = nil
+			self:TryAction(b.name)
+		end
+	end
+	local M = Config.Move
+	local oppModel, oppRoot = self:Opponent()
+	local pos = root.Position
+	local toOpp, dist = nil, math.huge
+	if oppRoot then
+		toOpp = flat(oppRoot.Position - pos)
+		dist = toOpp.Magnitude
+	end
+	local dirOpp = (toOpp and dist > 0.01) and toOpp.Unit or nil
+
+	-- ввод относительно камеры
+	local mv = self.input:GetMove()
+	local cam = workspace.CurrentCamera
+	local cf = flat(cam.CFrame.LookVector)
+	if cf.Magnitude < 1e-3 then
+		cf = Vector3.new(0, 0, -1)
+	end
+	cf = cf.Unit
+	local cr = cf:Cross(Vector3.yAxis)
+	local wish = cr * mv.X + cf * mv.Y
+	if wish.Magnitude > 1 then
+		wish = wish.Unit
+	end
+
+	-- разворот: к сопернику (lock-on), иначе — по движению
+	local lockTurn = self.shot and (now - self.shot.t0) >= self.shot.windup
+	if not lockTurn then
+		local targetYaw = nil
+		if dirOpp and dist < M.LockOnRange then
+			targetYaw = math.atan2(-dirOpp.X, -dirOpp.Z)
+		elseif wish.Magnitude > 0.1 then
+			targetYaw = math.atan2(-wish.X, -wish.Z)
+		end
+		if targetYaw then
+			local d = (targetYaw - self.yaw + math.pi) % (2 * math.pi) - math.pi
+			self.yaw = self.yaw + d * math.min(1, dt * M.TurnRate)
+		end
+	end
+	root.CFrame = CFrame.new(pos) * CFrame.Angles(0, self.yaw, 0)
+	local fwd = root.CFrame.LookVector
+
+	if self.shot then
+		local m = self.shot.def
+		local rel = now - self.shot.t0
+		if rel < self.shot.windup then
+			self.vel = fwd * m.windupStep
+		elseif now < self.shot.contact then
+			local remain = math.max(0, dist - m.contactDist)
+			self.vel = fwd * math.clamp(remain / math.max(0.03, self.shot.contact - now), 0, 26)
+		else
+			self.vel = Vector3.zero
+			if now > self.shot.contact + 1.2 then
+				self.shot = nil -- сервер так и не ответил
+				self.busyUntil = now
+				self.lockUntil = now
+			end
+		end
+	elseif now < self.lockUntil or self.frozen then
+		self.vel = Vector3.zero
+		if now < self.pushBack then
+			self.vel = -fwd * 7
+		end
+	else
+		local maxSpeed = M.StanceSpeed
+		if wish.Magnitude > 0.05 and wish.Unit:Dot(fwd) < -0.3 then
+			maxSpeed = M.BackSpeed
+		end
+		local desired = wish * maxSpeed
+		local a = (desired.Magnitude >= self.vel.Magnitude) and M.Accel or M.Decel
+		local diff = desired - self.vel
+		local step = a * dt
+		if diff.Magnitude <= step then
+			self.vel = desired
+		else
+			self.vel = self.vel + diff.Unit * step
+		end
+	end
+
+	-- корпус к корпусу без «проникания»; в захвате шеи — держимся рядом
+	if dirOpp and not self.shot and now > self.oppShotUntil then
+		local tied = (self.char:GetAttribute("Tie") == true) or (oppModel and oppModel:GetAttribute("Tie") == true)
+		local minSep = tied and M.TieSeparation or M.MinSeparation
+		if dist < minSep then
+			self.vel = self.vel - dirOpp * (minSep - dist) * 10
+		elseif tied and dist > M.TieSeparation + 0.5 then
+			self.vel = self.vel + dirOpp * math.min(dist - M.TieSeparation - 0.5, 1.5) * 2.5
+		end
+	end
+
+	local speed = self.vel.Magnitude
+	if speed > 0.05 then
+		hum.WalkSpeed = speed
+		hum:Move(self.vel.Unit)
+	else
+		hum:Move(Vector3.zero)
+	end
+end
+
+return Controller
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="23">
+          <Properties>
+            <string name="Name">HUD</string>
+            <string name="Source"><![CDATA[--!nonstrict
+-- Интерфейс: табло, полоска контроля рук, всплывающие надписи, затемнение,
+-- кнопки для телефона, стик, переключатель камеры и уровня бота.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Net = require(Shared:WaitForChild("Net"))
+
+local HUD = {}
+HUD.__index = HUD
+
+local FONT = Enum.Font.GothamBlack
+local FONT2 = Enum.Font.GothamBold
+
+local function corner(obj, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = r or UDim.new(1, 0)
+	c.Parent = obj
+	return c
+end
+
+local function stroke(obj, th, col, tr)
+	local s = Instance.new("UIStroke")
+	s.Thickness = th or 2
+	s.Color = col or Color3.new(0, 0, 0)
+	s.Transparency = tr or 0
+	s.Parent = obj
+	return s
+end
+
+local function frame(parent, props)
+	local f = Instance.new("Frame")
+	f.BorderSizePixel = 0
+	for k, v in pairs(props) do
+		f[k] = v
+	end
+	f.Parent = parent
+	return f
+end
+
+local function text(parent, props)
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1
+	t.Font = FONT
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextScaled = true
+	for k, v in pairs(props) do
+		t[k] = v
+	end
+	t.Parent = parent
+	return t
+end
+
+-- Раскладка кнопок для телефона: центр (в «юнитах» от правого нижнего угла), размер в юнитах.
+-- Юнит = 12% высоты экрана (но не больше 90px). Меняй тут, если неудобно.
+HUD.Layout = {
+	{ action = "Sprawl", label = "SPRAWL", x = 1.0, y = 1.0, size = 1.35, color = Color3.fromRGB(40, 110, 220) },
+	{ action = "Downblock", label = "DOWN\nBLOCK", x = 2.55, y = 0.72, size = 1.05, color = Color3.fromRGB(40, 150, 200) },
+	{ action = "DoubleLeg", label = "DOUBLE", x = 2.3, y = 2.12, size = 1.05, color = Color3.fromRGB(205, 50, 50) },
+	{ action = "SingleLeg", label = "SINGLE", x = 1.0, y = 2.6, size = 1.0, color = Color3.fromRGB(225, 110, 40) },
+	{ action = "HighCrotch", label = "HIGH C", x = 3.5, y = 1.75, size = 0.95, color = Color3.fromRGB(190, 60, 120) },
+	{ action = "Hand", label = "HAND", x = 3.9, y = 0.65, size = 1.1, color = Color3.fromRGB(60, 160, 90) },
+}
+
+function HUD.new()
+	local self = setmetatable({}, HUD)
+	self.player = Players.LocalPlayer
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "WrestleHUD"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = self.player:WaitForChild("PlayerGui")
+	self.gui = gui
+	self.actionHandlers = {}
+	self:BuildScoreboard()
+	self:BuildFeedback()
+	self:BuildButtons()
+	self:BuildStick()
+	return self
+end
+
+function HUD:OnButton(fn)
+	table.insert(self.actionHandlers, fn)
+end
+
+------------------------------------------------------------------------------------------
+function HUD:BuildScoreboard()
+	local sb = frame(self.gui, {
+		Name = "Scoreboard",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 10),
+		Size = UDim2.fromOffset(380, 58),
+		BackgroundColor3 = Color3.fromRGB(16, 16, 20),
+		BackgroundTransparency = 0.15,
+	})
+	corner(sb, UDim.new(0, 10))
+	local function side(x, col, align)
+		local f = frame(sb, {
+			Position = UDim2.new(x, x == 0 and 4 or -4, 0, 4),
+			AnchorPoint = Vector2.new(x, 0),
+			Size = UDim2.new(0.5, -6, 1, -8),
+			BackgroundColor3 = col,
+		})
+		corner(f, UDim.new(0, 8))
+		local name = text(f, {
+			Size = UDim2.new(0.68, -8, 0.5, 0),
+			Position = UDim2.new(align == "L" and 0 or 0.32, 6, 0.08, 0),
+			Font = FONT2,
+			TextXAlignment = align == "L" and Enum.TextXAlignment.Left or Enum.TextXAlignment.Right,
+			Text = "",
+		})
+		local score = text(f, {
+			Size = UDim2.new(0.3, 0, 0.9, 0),
+			Position = UDim2.new(align == "L" and 0.7 or 0, 0, 0.05, 0),
+			Text = "0",
+		})
+		local tag = text(f, {
+			Size = UDim2.new(0.6, -8, 0.32, 0),
+			Position = UDim2.new(align == "L" and 0 or 0.4, 6, 0.6, 0),
+			Font = FONT2,
+			TextTransparency = 0.25,
+			TextXAlignment = align == "L" and Enum.TextXAlignment.Left or Enum.TextXAlignment.Right,
+			Text = "",
+		})
+		return name, score, tag
+	end
+	self.nameA, self.scoreA, self.tagA = side(0, Config.Colors.SingletA, "L")
+	self.nameB, self.scoreB, self.tagB = side(1, Config.Colors.SingletB, "R")
+
+	-- полоска «контроль рук»
+	local bar = frame(self.gui, {
+		Name = "AdvBar",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 72),
+		Size = UDim2.fromOffset(300, 10),
+		BackgroundColor3 = Color3.fromRGB(30, 30, 36),
+		BackgroundTransparency = 0.2,
+	})
+	corner(bar)
+	self.advFill = frame(bar, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Config.Colors.SingletA,
+	})
+	corner(self.advFill)
+	frame(bar, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 1, 6), BackgroundColor3 = Color3.new(1, 1, 1) })
+	text(self.gui, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 84),
+		Size = UDim2.fromOffset(200, 12),
+		Font = FONT2,
+		TextTransparency = 0.35,
+		Text = "HAND CONTROL",
+	})
+
+	-- кнопки камеры и уровня бота
+	local function smallButton(name, pos, label)
+		local b = Instance.new("TextButton")
+		b.Name = name
+		b.AnchorPoint = Vector2.new(1, 0)
+		b.Position = pos
+		b.Size = UDim2.fromOffset(104, 34)
+		b.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+		b.BackgroundTransparency = 0.2
+		b.Font = FONT2
+		b.TextScaled = true
+		b.TextColor3 = Color3.new(1, 1, 1)
+		b.Text = label
+		b.AutoButtonColor = true
+		b.Parent = self.gui
+		corner(b, UDim.new(0, 8))
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 8)
+		pad.PaddingRight = UDim.new(0, 8)
+		pad.PaddingTop = UDim.new(0, 6)
+		pad.PaddingBottom = UDim.new(0, 6)
+		pad.Parent = b
+		return b
+	end
+	self.camButton = smallButton("Cam", UDim2.new(1, -12, 0, 12), "CAM: 3RD")
+	self.botButton = smallButton("Bot", UDim2.new(1, -12, 0, 52), "BOT: MED")
+
+	if not UserInputService.TouchEnabled or UserInputService.KeyboardEnabled then
+		text(self.gui, {
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.new(0, 12, 1, -10),
+			Size = UDim2.fromOffset(640, 18),
+			Font = FONT2,
+			TextScaled = true,
+			TextTransparency = 0.25,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = "WASD move · E hand fight · J single · K double · L high crotch · SPACE sprawl · F downblock · V camera · RMB look",
+		})
+	end
+end
+
+local BOT_NAMES = { "EASY", "MED", "HARD" }
+
+function HUD:BindMatch(folder, myCorner)
+	if self.matchConn then
+		for _, c in ipairs(self.matchConn) do
+			c:Disconnect()
+		end
+	end
+	self.matchConn = {}
+	self.folder = folder
+	self.myCorner = myCorner
+	if not folder then
+		return
+	end
+	local function refresh()
+		self.nameA.Text = folder:GetAttribute("NameA") or ""
+		self.nameB.Text = folder:GetAttribute("NameB") or ""
+		self.scoreA.Text = tostring(folder:GetAttribute("ScoreA") or 0)
+		self.scoreB.Text = tostring(folder:GetAttribute("ScoreB") or 0)
+		self.tagA.Text = (myCorner == "A") and "YOU · RED ANKLET" or "RED ANKLET"
+		self.tagB.Text = (myCorner == "B") and "YOU · GREEN ANKLET" or "GREEN ANKLET"
+		local lvl = folder:GetAttribute("BotLevel") or 2
+		self.botButton.Text = "BOT: " .. (BOT_NAMES[lvl] or "MED")
+		self.botButton.Visible = folder:GetAttribute("HasBot") == true
+		local adv = (folder:GetAttribute("Adv") or 0) / 100
+		local w = math.abs(adv) * 0.5
+		self.advFill.Size = UDim2.fromScale(w, 1)
+		self.advFill.Position = UDim2.fromScale(adv >= 0 and 0.5 - w or 0.5, 0.5)
+		self.advFill.BackgroundColor3 = adv >= 0 and Config.Colors.SingletA or Config.Colors.SingletB
+	end
+	table.insert(self.matchConn, folder.AttributeChanged:Connect(refresh))
+	refresh()
+end
+
+------------------------------------------------------------------------------------------
+function HUD:BuildFeedback()
+	self.big = text(self.gui, {
+		Name = "Big",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.3),
+		Size = UDim2.fromScale(0.6, 0.1),
+		Text = "",
+		TextTransparency = 1,
+		ZIndex = 5,
+	})
+	stroke(self.big, 3, Color3.new(0, 0, 0), 0.2)
+	self.small = text(self.gui, {
+		Name = "Small",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.4),
+		Size = UDim2.fromScale(0.3, 0.05),
+		Text = "",
+		TextTransparency = 1,
+		ZIndex = 5,
+	})
+	stroke(self.small, 2, Color3.new(0, 0, 0), 0.3)
+	self.fade = frame(self.gui, {
+		Name = "Fade",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		ZIndex = 10,
+	})
+end
+
+function HUD:Pop(label, msg, color, dur)
+	self.baseSize = self.baseSize or {}
+	local base = self.baseSize[label]
+	if not base then
+		base = label.Size
+		self.baseSize[label] = base
+	end
+	label.Text = msg
+	label.TextColor3 = color or Color3.new(1, 1, 1)
+	label.TextTransparency = 0
+	local s = label:FindFirstChildOfClass("UIStroke")
+	if s then
+		s.Transparency = 0.2
+	end
+	label.Size = UDim2.new(base.X.Scale * 1.3, 0, base.Y.Scale * 1.3, 0)
+	TweenService:Create(label, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = base }):Play()
+	self.popToken = (self.popToken or 0) + 1
+	local myTok = self.popToken
+	label:SetAttribute("Token", myTok)
+	task.delay(dur or 1.1, function()
+		if label:GetAttribute("Token") == myTok then
+			TweenService:Create(label, TweenInfo.new(0.3), { TextTransparency = 1 }):Play()
+			if s then
+				TweenService:Create(s, TweenInfo.new(0.3), { Transparency = 1 }):Play()
+			end
+		end
+	end)
+end
+
+local KIND_COLORS = {
+	score = Color3.fromRGB(255, 215, 70),
+	def = Color3.fromRGB(110, 190, 255),
+	shot = Color3.fromRGB(255, 120, 90),
+	hand = Color3.fromRGB(140, 235, 150),
+	miss = Color3.fromRGB(200, 200, 200),
+	info = Color3.fromRGB(255, 255, 255),
+	timing = Color3.fromRGB(255, 170, 60),
+}
+
+function HUD:OnEvent(ev)
+	local char = self.player.Character
+	if not char or char:GetAttribute("MatchId") ~= ev.m then
+		return
+	end
+	if ev.type == "Fx" then
+		if ev.kind == "timing" then
+			if ev.w == char then
+				self:Pop(self.small, ev.text, KIND_COLORS.timing, 0.9)
+			end
+		elseif ev.kind == "hand" then
+			self:Pop(self.small, ev.text, KIND_COLORS.hand, 0.7)
+		else
+			self:Pop(self.big, ev.text, KIND_COLORS[ev.kind] or Color3.new(1, 1, 1), 1.2)
+		end
+	elseif ev.type == "Reset" then
+		TweenService:Create(self.fade, TweenInfo.new(0.35), { BackgroundTransparency = 0.05 }):Play()
+	elseif ev.type == "Neutral" then
+		TweenService:Create(self.fade, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
+	end
+end
+
+------------------------------------------------------------------------------------------
+function HUD:BuildButtons()
+	local holder = frame(self.gui, {
+		Name = "TouchButtons",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Visible = UserInputService.TouchEnabled,
+	})
+	self.buttonHolder = holder
+	self.buttons = {}
+	for _, def in ipairs(HUD.Layout) do
+		local b = Instance.new("TextButton")
+		b.Name = def.action
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.BackgroundColor3 = def.color
+		b.BackgroundTransparency = 0.15
+		b.AutoButtonColor = false
+		b.Font = FONT
+		b.Text = def.label
+		b.TextScaled = true
+		b.TextColor3 = Color3.new(1, 1, 1)
+		b.Parent = holder
+		corner(b)
+		stroke(b, 2, Color3.new(1, 1, 1), 0.55)
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0.16, 0)
+		pad.PaddingRight = UDim.new(0.16, 0)
+		pad.PaddingTop = UDim.new(0.28, 0)
+		pad.PaddingBottom = UDim.new(0.28, 0)
+		pad.Parent = b
+		local function press()
+			b.BackgroundTransparency = 0
+			local s = b:FindFirstChildOfClass("UIStroke")
+			if s then
+				s.Transparency = 0
+			end
+			for _, f in ipairs(self.actionHandlers) do
+				f(def.action)
+			end
+			task.delay(0.12, function()
+				b.BackgroundTransparency = 0.15
+				if s then
+					s.Transparency = 0.55
+				end
+			end)
+		end
+		b.InputBegan:Connect(function(io)
+			if io.UserInputType == Enum.UserInputType.Touch or io.UserInputType == Enum.UserInputType.MouseButton1 then
+				press()
+			end
+		end)
+		self.buttons[def.action] = { button = b, def = def }
+	end
+	local function layout()
+		local cam = workspace.CurrentCamera
+		local vs = cam and cam.ViewportSize or Vector2.new(1280, 720)
+		local u = math.min(vs.Y * 0.12, 90)
+		for _, item in pairs(self.buttons) do
+			local d = item.def
+			item.button.Size = UDim2.fromOffset(u * d.size, u * d.size)
+			item.button.Position = UDim2.new(1, -(d.x * u + 10), 1, -(d.y * u + 10))
+		end
+	end
+	layout()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(layout)
+	end
+end
+
+function HUD:BuildStick()
+	self.stickBase = frame(self.gui, {
+		Name = "StickBase",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(140, 140),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.82,
+		Visible = false,
+	})
+	corner(self.stickBase)
+	stroke(self.stickBase, 2, Color3.new(1, 1, 1), 0.5)
+	self.stickKnob = frame(self.gui, {
+		Name = "StickKnob",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(60, 60),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.35,
+		Visible = false,
+	})
+	corner(self.stickKnob)
+end
+
+function HUD:ShowStick(origin, knob, radius)
+	self.stickBase.Size = UDim2.fromOffset(radius * 2, radius * 2)
+	self.stickBase.Position = UDim2.fromOffset(origin.X, origin.Y)
+	self.stickKnob.Position = UDim2.fromOffset(knob.X, knob.Y)
+	self.stickBase.Visible = true
+	self.stickKnob.Visible = true
+end
+
+function HUD:HideStick()
+	self.stickBase.Visible = false
+	self.stickKnob.Visible = false
+end
+
+return HUD
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="24">
+          <Properties>
+            <string name="Name">Input</string>
+            <string name="Source"><![CDATA[--!nonstrict
+-- Ввод: клавиатура, геймпад, сенсор (свой плавающий стик слева + кнопки справа).
+-- Наружу: GetMove() -> Vector2 (x вправо, y вперёд), OnAction(name), ConsumeLook() -> Vector2.
+local UserInputService = game:GetService("UserInputService")
+
+local Input = {}
+Input.__index = Input
+
+Input.Keys = {
+	[Enum.KeyCode.E] = "Hand",
+	[Enum.KeyCode.J] = "SingleLeg",
+	[Enum.KeyCode.K] = "DoubleLeg",
+	[Enum.KeyCode.L] = "HighCrotch",
+	[Enum.KeyCode.Space] = "Sprawl",
+	[Enum.KeyCode.F] = "Downblock",
+	-- геймпад
+	[Enum.KeyCode.ButtonX] = "Hand",
+	[Enum.KeyCode.ButtonB] = "SingleLeg",
+	[Enum.KeyCode.ButtonY] = "DoubleLeg",
+	[Enum.KeyCode.ButtonR1] = "HighCrotch",
+	[Enum.KeyCode.ButtonA] = "Sprawl",
+	[Enum.KeyCode.ButtonL1] = "Downblock",
+}
+
+local MOVE = {
+	[Enum.KeyCode.W] = Vector2.new(0, 1), [Enum.KeyCode.Up] = Vector2.new(0, 1),
+	[Enum.KeyCode.S] = Vector2.new(0, -1), [Enum.KeyCode.Down] = Vector2.new(0, -1),
+	[Enum.KeyCode.A] = Vector2.new(-1, 0), [Enum.KeyCode.Left] = Vector2.new(-1, 0),
+	[Enum.KeyCode.D] = Vector2.new(1, 0), [Enum.KeyCode.Right] = Vector2.new(1, 0),
+}
+
+function Input.new(hud)
+	local self = setmetatable({}, Input)
+	self.hud = hud
+	self.held = {}
+	self.stickTouch = nil
+	self.stickOrigin = nil
+	self.stickVec = Vector2.zero
+	self.pad = Vector2.zero
+	self.look = Vector2.zero
+	self.lookTouches = {}
+	self.rmb = false
+	self.listeners = {}
+	self.camToggle = {}
+	self.stickRadius = 70
+
+	UserInputService.InputBegan:Connect(function(io, gp)
+		if io.UserInputType == Enum.UserInputType.Keyboard or io.UserInputType.Name:sub(1, 7) == "Gamepad" then
+			if gp and io.UserInputType == Enum.UserInputType.Keyboard then
+				return -- печатает в чат
+			end
+			if MOVE[io.KeyCode] then
+				self.held[io.KeyCode] = true
+			end
+			local a = Input.Keys[io.KeyCode]
+			if a then
+				self:Fire(a)
+			end
+			if io.KeyCode == Enum.KeyCode.V or io.KeyCode == Enum.KeyCode.ButtonSelect then
+				for _, f in ipairs(self.camToggle) do
+					f()
+				end
+			end
+		elseif io.UserInputType == Enum.UserInputType.MouseButton2 then
+			self.rmb = true
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(io)
+		if MOVE[io.KeyCode] then
+			self.held[io.KeyCode] = nil
+		elseif io.UserInputType == Enum.UserInputType.MouseButton2 then
+			self.rmb = false
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(io, gp)
+		if io.UserInputType == Enum.UserInputType.MouseMovement and self.rmb then
+			self.look = self.look + Vector2.new(io.Delta.X, io.Delta.Y)
+		elseif io.KeyCode == Enum.KeyCode.Thumbstick1 then
+			local p = io.Position
+			local v = Vector2.new(p.X, p.Y)
+			self.pad = v.Magnitude > 0.18 and v or Vector2.zero
+		elseif io.KeyCode == Enum.KeyCode.Thumbstick2 then
+			local p = io.Position
+			if math.abs(p.X) > 0.2 then
+				self.look = self.look + Vector2.new(p.X * 12, 0)
+			end
+		end
+	end)
+
+	-- сенсор: левая часть экрана — плавающий стик, правая (мимо кнопок) — обзор
+	UserInputService.TouchStarted:Connect(function(touch, gp)
+		if gp then
+			return
+		end
+		local cam = workspace.CurrentCamera
+		local w = cam and cam.ViewportSize.X or 1000
+		local p = touch.Position
+		if p.X < w * 0.45 and not self.stickTouch then
+			self.stickTouch = touch
+			self.stickOrigin = Vector2.new(p.X, p.Y)
+			self.stickVec = Vector2.zero
+			if self.hud then
+				self.hud:ShowStick(self.stickOrigin, self.stickOrigin, self.stickRadius)
+			end
+		elseif p.X >= w * 0.45 then
+			self.lookTouches[touch] = Vector2.new(p.X, p.Y)
+		end
+	end)
+	UserInputService.TouchMoved:Connect(function(touch)
+		local p = Vector2.new(touch.Position.X, touch.Position.Y)
+		if touch == self.stickTouch then
+			local d = p - self.stickOrigin
+			local r = self.stickRadius
+			if d.Magnitude > r then
+				-- стик «едет» за пальцем, если тянуть дальше радиуса
+				self.stickOrigin = self.stickOrigin + d.Unit * (d.Magnitude - r)
+				d = p - self.stickOrigin
+			end
+			local v = d / r
+			if v.Magnitude < 0.12 then
+				v = Vector2.zero
+			end
+			self.stickVec = Vector2.new(v.X, -v.Y)
+			if self.hud then
+				self.hud:ShowStick(self.stickOrigin, self.stickOrigin + d, r)
+			end
+		elseif self.lookTouches[touch] then
+			local last = self.lookTouches[touch]
+			self.look = self.look + (p - last)
+			self.lookTouches[touch] = p
+		end
+	end)
+	UserInputService.TouchEnded:Connect(function(touch)
+		if touch == self.stickTouch then
+			self.stickTouch = nil
+			self.stickVec = Vector2.zero
+			if self.hud then
+				self.hud:HideStick()
+			end
+		end
+		self.lookTouches[touch] = nil
+	end)
+	return self
+end
+
+function Input:OnAction(fn)
+	table.insert(self.listeners, fn)
+end
+
+function Input:OnCameraToggle(fn)
+	table.insert(self.camToggle, fn)
+end
+
+function Input:Fire(a)
+	for _, f in ipairs(self.listeners) do
+		f(a)
+	end
+end
+
+function Input:GetMove()
+	local v = Vector2.zero
+	for k in pairs(self.held) do
+		v = v + MOVE[k]
+	end
+	if v.Magnitude > 1 then
+		v = v.Unit
+	end
+	if self.stickVec.Magnitude > v.Magnitude then
+		v = self.stickVec
+	end
+	if self.pad.Magnitude > v.Magnitude then
+		v = self.pad
+	end
+	if v.Magnitude > 1 then
+		v = v.Unit
+	end
+	return v
+end
+
+function Input:ConsumeLook()
+	local l = self.look
+	self.look = Vector2.zero
+	return l
+end
+
+function Input:IsTouch()
+	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+end
+
+return Input
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="LocalScript" referent="25">
+          <Properties>
+            <string name="Name">Main</string>
+            <string name="Source"><![CDATA[--!nonstrict
+-- Точка входа клиента: собираем ввод, визуал, контроллер, камеру и HUD.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+
+local player = Players.LocalPlayer
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared:WaitForChild("Net"))
+
+local HUD = require(script.Parent:WaitForChild("HUD"))
+local Input = require(script.Parent:WaitForChild("Input"))
+local Visuals = require(script.Parent:WaitForChild("Visuals"))
+local Controller = require(script.Parent:WaitForChild("Controller"))
+local CameraRig = require(script.Parent:WaitForChild("CameraRig"))
+
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+end)
+
+local hud = HUD.new()
+local input = Input.new(hud)
+local visuals = Visuals.new()
+local controller = Controller.new(visuals, input)
+local cameraRig = CameraRig.new(visuals, input)
+
+local InputRemote = Net.Get("Input")
+local EventRemote = Net.Get("Event")
+
+-- Стандартное управление Roblox (стик/прыжок) выключаем, пока ты борец
+local controls = nil
+task.spawn(function()
+	local ok, pm = pcall(function()
+		return require(player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
+	end)
+	if ok and pm then
+		controls = pm:GetControls()
+	end
+end)
+
+local function isWrestler()
+	local c = player.Character
+	return c ~= nil and c:GetAttribute("Wrestler") == true
+end
+
+local lastWrestler = nil
+local function refreshMode()
+	local w = isWrestler()
+	if w == lastWrestler then
+		return
+	end
+	lastWrestler = w
+	if controls then
+		if w then
+			controls:Disable()
+		else
+			controls:Enable()
+		end
+	end
+	hud.buttonHolder.Visible = w and game:GetService("UserInputService").TouchEnabled
+end
+
+input:OnAction(function(a)
+	controller:TryAction(a)
+end)
+hud:OnButton(function(a)
+	controller:TryAction(a)
+end)
+
+local function toggleCam()
+	local mode = cameraRig:ToggleMode()
+	hud.camButton.Text = (mode == "First") and "CAM: 1ST" or "CAM: 3RD"
+end
+input:OnCameraToggle(toggleCam)
+hud.camButton.Activated:Connect(toggleCam)
+
+hud.botButton.Activated:Connect(function()
+	local f = hud.folder
+	if not f then
+		return
+	end
+	local lvl = (f:GetAttribute("BotLevel") or 2) % 3 + 1
+	InputRemote:FireServer("BotLevel", lvl)
+end)
+
+EventRemote.OnClientEvent:Connect(function(ev)
+	if type(ev) ~= "table" then
+		return
+	end
+	visuals:OnEvent(ev)
+	controller:OnEvent(ev)
+	cameraRig:OnEvent(ev)
+	hud:OnEvent(ev)
+end)
+
+local function bindMatch(char)
+	local id = char:GetAttribute("MatchId")
+	local folder = nil
+	if id and char:GetAttribute("Wrestler") == true then
+		local matches = ReplicatedStorage:WaitForChild("Matches", 5)
+		folder = matches and matches:FindFirstChild("Mat" .. id)
+	end
+	hud:BindMatch(folder, char:GetAttribute("Corner"))
+	refreshMode()
+	visuals:SetFirstPerson(char, cameraRig.mode == "First")
+end
+
+local function onCharacter(char)
+	controller:SetCharacter(char)
+	for _, attr in ipairs({ "MatchId", "Corner", "Wrestler" }) do
+		char:GetAttributeChangedSignal(attr):Connect(function()
+			bindMatch(char)
+		end)
+	end
+	bindMatch(char)
+end
+
+player.CharacterAdded:Connect(onCharacter)
+if player.Character then
+	task.spawn(onCharacter, player.Character)
+end
+
+RunService:BindToRenderStep("WrestleControl", Enum.RenderPriority.Input.Value + 1, function(dt)
+	refreshMode()
+	controller:Update(dt)
+end)
+RunService:BindToRenderStep("WrestleVisuals", Enum.RenderPriority.Camera.Value - 1, function(dt)
+	visuals:Update(dt)
+end)
+RunService:BindToRenderStep("WrestleCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	cameraRig:Update(dt)
+end)
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="26">
+          <Properties>
+            <string name="Name">Visuals</string>
+            <string name="Source"><![CDATA[--!nonstrict
+-- Видимые борцы (только на клиенте).
+-- Для каждого борца (тег "Wrestler") строим блочное тело и каждый кадр считаем позу:
+--   процедурная стойка (дыхание, наклон по движению, «пальпация» руками, захват шеи)
+-- + процедурная работа ног (ступни ставятся и переступают, не скользят)
+-- + клипы приёмов/связок с плавными переходами.
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
+local Players = game:GetService("Players")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Moves = require(Shared:WaitForChild("Moves"))
+local Rig = require(Shared:WaitForChild("Rig"))
+local Pose = require(Shared:WaitForChild("Pose"))
+local Anims = require(Shared:WaitForChild("Anims"))
+local Animator = require(Shared:WaitForChild("Animator"))
+local Net = require(Shared:WaitForChild("Net"))
+
+local V = Vector3.new
+local STANCE = Pose.Stance()
+local HEAD_PARTS = { "Head", "EarL", "EarR", "Strap", "ChinStrap", "EyeL", "EyeR", "Hair" }
+
+local Visuals = {}
+Visuals.__index = Visuals
+
+local SOUNDS = {
+	Swoosh = "rbxasset://sounds/swoosh.wav",
+	Slam = "rbxasset://sounds/action_jump_land.mp3",
+	Step = "rbxasset://sounds/action_footsteps_plastic.mp3",
+	Score = "rbxasset://sounds/electronicpingshort.wav",
+	Slap = "rbxasset://sounds/clickfast.wav",
+}
+
+function Visuals.new()
+	local self = setmetatable({}, Visuals)
+	self.ws = {}
+	self.folder = Instance.new("Folder")
+	self.folder.Name = "WrestleVisuals"
+	self.folder.Parent = workspace
+	self.player = Players.LocalPlayer
+	self.sounds = {}
+	for k, id in pairs(SOUNDS) do
+		local s = Instance.new("Sound")
+		s.SoundId = id
+		s.Volume = (k == "Step") and 0.25 or 0.7
+		s.Parent = SoundService
+		self.sounds[k] = s
+	end
+	for _, m in ipairs(CollectionService:GetTagged("Wrestler")) do
+		self:Add(m)
+	end
+	CollectionService:GetInstanceAddedSignal("Wrestler"):Connect(function(m)
+		self:Add(m)
+	end)
+	CollectionService:GetInstanceRemovedSignal("Wrestler"):Connect(function(m)
+		self:Remove(m)
+	end)
+	return self
+end
+
+function Visuals:Play(name, pitch)
+	local s = self.sounds[name]
+	if s then
+		s.PlaybackSpeed = pitch or (0.95 + math.random() * 0.1)
+		SoundService:PlayLocalSound(s)
+	end
+end
+
+local function palette(model)
+	local C = Config.Colors
+	local corner = model:GetAttribute("Corner") or "A"
+	local skin = C.Skin[model:GetAttribute("Skin") or 1] or C.Skin[1]
+	return {
+		Skin = skin,
+		Singlet = corner == "A" and C.SingletA or C.SingletB,
+		Trim = corner == "A" and C.TrimA or C.TrimB,
+		Anklet = corner == "A" and C.AnkleA or C.AnkleB,
+		Shoe = C.Shoe,
+		Headgear = C.Headgear,
+		Eye = Color3.fromRGB(20, 20, 20),
+		Hair = Color3.fromRGB(45, 32, 22),
+	}
+end
+
+function Visuals:Add(model)
+	if self.ws[model] or not model:IsA("Model") then
+		return
+	end
+	local root = model:WaitForChild("HumanoidRootPart", 5)
+	if not root then
+		return
+	end
+	local rig, parts, list = Rig.Build("Vis_" .. model.Name, palette(model))
+	rig.Parent = self.folder
+	local e = {
+		model = model,
+		root = root,
+		rig = rig,
+		parts = parts,
+		list = list,
+		anim = Animator.new(),
+		feet = { L = {}, R = {} },
+		vel = Vector3.zero,
+		lastPos = root.Position,
+		visPos = root.Position,
+		phase = math.random() * 10,
+		isLocal = (model == self.player.Character),
+		controlled = false,
+		cfs = {},
+		stepSide = "L",
+	}
+	self.ws[model] = e
+	local function recolor()
+		local pal = palette(model)
+		for _, p in ipairs(list) do
+			local slot = nil
+			for _, d in ipairs(Rig.Details) do
+				if d[1] == p.Name then
+					slot = d[5]
+				end
+			end
+			if not slot then
+				local n = p.Name
+				if n == "Pelvis" or n == "Torso" then
+					slot = "Singlet"
+				elseif n == "FootL" or n == "FootR" then
+					slot = "Shoe"
+				else
+					slot = "Skin"
+				end
+			end
+			p.Color = pal[slot] or p.Color
+		end
+	end
+	model:GetAttributeChangedSignal("Corner"):Connect(recolor)
+	model:GetAttributeChangedSignal("Skin"):Connect(recolor)
+	model.AncestryChanged:Connect(function()
+		if not model:IsDescendantOf(workspace) then
+			self:Remove(model)
+		end
+	end)
+end
+
+function Visuals:Remove(model)
+	local e = self.ws[model]
+	if e then
+		e.rig:Destroy()
+		if e.ring then
+			e.ring:Destroy()
+		end
+		self.ws[model] = nil
+	end
+end
+
+function Visuals:Get(model)
+	return self.ws[model]
+end
+
+function Visuals:Opponent(model)
+	local ov = model and model:FindFirstChild("Opponent")
+	return ov and ov.Value or nil
+end
+
+function Visuals:SetFirstPerson(model, on)
+	local e = self.ws[model]
+	if not e then
+		return
+	end
+	for _, n in ipairs(HEAD_PARTS) do
+		local p = e.parts[n]
+		if p then
+			p.LocalTransparencyModifier = on and 1 or 0
+		end
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- События
+------------------------------------------------------------------------------------------
+function Visuals:PlayLocal(model, name, t0)
+	local e = self.ws[model]
+	local anim = Anims.Free[name]
+	if not e or not anim then
+		return
+	end
+	e.anim:Play(name, anim, t0, 1, nil, Net.Now())
+	e.pred = { name = name, t = t0 }
+	if Moves.Shots[name] then
+		self:Play("Swoosh", 0.9)
+	end
+end
+
+function Visuals:CancelLocal(model)
+	local e = self.ws[model]
+	if e and e.pred then
+		e.pred = nil
+		e.anim:Stop(Net.Now(), 0.15)
+	end
+end
+
+function Visuals:Telegraph(e)
+	if not Config.ShowTelegraph then
+		return
+	end
+	if e.ring then
+		e.ring:Destroy()
+	end
+	local ring = Instance.new("Part")
+	ring.Name = "Telegraph"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.Material = Enum.Material.Neon
+	ring.Color = Color3.fromRGB(255, 210, 60)
+	ring.Transparency = 0.25
+	ring.Size = V(0.05, 2.5, 2.5)
+	local g = e.anim.rootCF or CFrame.new(e.root.Position - V(0, Config.Character.GroundOffset, 0))
+	ring.CFrame = CFrame.new(g.Position + V(0, 0.08, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = self.folder
+	e.ring = ring
+	TweenService:Create(ring, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = V(0.05, 6, 6),
+		Transparency = 1,
+	}):Play()
+	task.delay(0.45, function()
+		if ring.Parent then
+			ring:Destroy()
+		end
+	end)
+end
+
+function Visuals:OnEvent(ev)
+	local now = Net.Now()
+	if ev.type == "Act" then
+		local e = self.ws[ev.w]
+		if not e then
+			return
+		end
+		if e.pred and e.pred.name == ev.a and math.abs(e.pred.t - ev.t0) < 0.45 then
+			e.pred = nil
+			return
+		end
+		e.pred = nil
+		local anim = Anims.Free[ev.a]
+		if anim then
+			e.anim:Play(ev.a, anim, ev.t0, ev.speed or 1, nil, now)
+		end
+		if Moves.Shots[ev.a] then
+			self:Play("Swoosh", 0.9)
+			if not e.isLocal then
+				self:Telegraph(e)
+			end
+		elseif ev.a == "Sprawl" or ev.a == "Snap" then
+			self:Play("Swoosh", 1.2)
+		elseif ev.a == "Parry" or ev.a == "Clear" then
+			self:Play("Slap")
+		end
+	elseif ev.type == "Seq" then
+		local s = Anims.Seq[ev.name]
+		local ea, ed = self.ws[ev.a], self.ws[ev.d]
+		if s and ea then
+			ea.pred = nil
+			ea.anim:Play(ev.name, s.A, ev.t0, 1, ev.anchor, now, 0.1)
+		end
+		if s and ed then
+			ed.pred = nil
+			ed.anim:Play(ev.name, s.D, ev.t0, 1, ev.anchor, now, 0.1)
+		end
+		if string.sub(ev.name, 1, 3) == "TD_" or ev.name == "GoBehind" then
+			local delay = (ev.name == "GoBehind") and 0.35 or 0.7
+			task.delay(math.max(0, ev.t0 + delay - now), function()
+				self:Play("Slam", 0.8)
+				self.lastSlam = Net.Now()
+			end)
+		else
+			self:Play("Slam", 1.3)
+			self.lastSlam = now
+		end
+	elseif ev.type == "Neutral" then
+		for _, m in ipairs(ev.ws or {}) do
+			local e = self.ws[m]
+			if e then
+				e.pred = nil
+				e.anim:Stop(now, 0.2)
+			end
+		end
+	elseif ev.type == "Reject" then
+		self:CancelLocal(self.player.Character)
+	elseif ev.type == "Fx" and ev.kind == "score" then
+		self:Play("Score", 1)
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Кадр
+------------------------------------------------------------------------------------------
+local function groundCF(pos, look)
+	local f = V(look.X, 0, look.Z)
+	if f.Magnitude < 1e-3 then
+		f = V(0, 0, -1)
+	end
+	return CFrame.lookAt(pos, pos + f.Unit)
+end
+
+-- Процедурная базовая поза
+function Visuals:BuildBase(e, rootCF, oppE, now)
+	local b = Pose.Copy(STANCE)
+	local lv = rootCF:VectorToObjectSpace(e.vel)
+	local fwd, side = -lv.Z, lv.X
+	local speed = e.vel.Magnitude
+	b.hip = b.hip + V(0, -math.min(speed, 9) * 0.02, 0)
+	b.hipRot = b.hipRot + V(math.clamp(fwd, -9, 9) * 0.9, 0, math.clamp(side, -9, 9) * 1.4)
+	b.chest = b.chest + V(math.sin(now * 2.2 + e.phase) * 1.6, 0, 0)
+	local model = e.model
+	local myTie = model:GetAttribute("Tie") == true
+	if oppE then
+		local d = (oppE.visPos - e.visPos)
+		local dist = V(d.X, 0, d.Z).Magnitude
+		if dist < 7.5 then
+			-- хендфайт: руки тянутся к середине, «пальпируют» руки соперника
+			local p = now * 3 + e.phase
+			local reachF = math.clamp(dist * 0.5 + 0.1, 1.35, 2.0)
+			b.handR = V(0.3 + math.sin(p * 1.3) * 0.08, 2.6 + math.sin(p * 2.1) * 0.09, reachF + math.sin(p * 1.7) * 0.13)
+			b.handL = V(-0.66 + math.sin(p * 1.1 + 1) * 0.08, 2.72 + math.sin(p * 1.9 + 2) * 0.09, reachF - 0.18 + math.sin(p * 1.5 + 3) * 0.13)
+		end
+		if myTie then
+			b.handR = { part = "Head", o = V(0.05, -0.45, 0.45), fb = V(0.3, 3.3, 2.4) }
+			b.elbowR = V(1, -0.3, -0.4)
+			b.chest = b.chest + V(4, -14, 0)
+			b.hip = b.hip + V(0, 0, 0.1)
+		end
+		if oppE.model:GetAttribute("Tie") == true then
+			-- меня держат за шею: голова ниже, руки — на его предплечье
+			b.head = b.head + V(12, 0, 6)
+			b.chest = b.chest + V(6, 0, 0)
+			b.handL = { part = "LowerArmR", o = V(0, 0.1, 0), fb = V(-0.3, 2.8, 1.6) }
+		end
+	end
+	return b
+end
+
+-- Процедурная работа ног: ступня стоит, пока не «отстанет», потом делает шаг-дугу
+function Visuals:StepFeet(e, rootCF, now, dt)
+	local speed = e.vel.Magnitude
+	local lead = e.vel * 0.12
+	local ground = rootCF.Position.Y
+	local out = {}
+	local errs = {}
+	for _, side in ipairs({ "L", "R" }) do
+		local f = e.feet[side]
+		local loc = side == "L" and STANCE.footL or STANCE.footR
+		local desired = rootCF * V(loc.X, 0, -loc.Z) + lead
+		desired = V(desired.X, ground + loc.Y, desired.Z)
+		f.desired = desired
+		if not f.pos then
+			f.pos = desired
+		end
+		if f.stepping then
+			local a = (now - f.t0) / f.dur
+			if a >= 1 then
+				f.stepping = false
+				f.pos = f.to
+				if speed > 3 and e.isLocal then
+					self:Play("Step", 0.9 + math.random() * 0.3)
+				end
+			else
+				f.to = V(desired.X, ground + loc.Y, desired.Z)
+			end
+		end
+		errs[side] = (V(f.pos.X, 0, f.pos.Z) - V(desired.X, 0, desired.Z)).Magnitude
+	end
+	-- какую ступню переставить
+	local L, R = e.feet.L, e.feet.R
+	local thresh = 0.42
+	if not L.stepping and not R.stepping then
+		local side = (errs.L > errs.R) and "L" or "R"
+		if errs[side] > thresh then
+			local f = e.feet[side]
+			f.stepping = true
+			f.from = f.pos
+			f.to = f.desired
+			f.t0 = now
+			f.dur = math.clamp(0.2 - speed * 0.009, 0.11, 0.2)
+		end
+	elseif (errs.L > 1.3 and not L.stepping) or (errs.R > 1.3 and not R.stepping) then
+		-- сильно отстала — шагаем обеими
+		for _, side in ipairs({ "L", "R" }) do
+			local f = e.feet[side]
+			if not f.stepping and errs[side] > 1.3 then
+				f.stepping = true
+				f.from = f.pos
+				f.to = f.desired
+				f.t0 = now
+				f.dur = 0.12
+			end
+		end
+	end
+	for _, side in ipairs({ "L", "R" }) do
+		local f = e.feet[side]
+		if f.stepping then
+			local a = math.clamp((now - f.t0) / f.dur, 0, 1)
+			local s = a * a * (3 - 2 * a)
+			local p = f.from:Lerp(f.to, s)
+			out[side] = p + V(0, math.sin(a * math.pi) * 0.28, 0)
+		else
+			out[side] = V(f.pos.X, ground + (side == "L" and STANCE.footL.Y or STANCE.footR.Y), f.pos.Z)
+		end
+	end
+	return out
+end
+
+function Visuals:Update(dt)
+	local now = Net.Now()
+	local G = Config.Character.GroundOffset
+	local entries = {}
+	for model, e in pairs(self.ws) do
+		if not model.Parent or not e.root.Parent then
+			self:Remove(model)
+		else
+			table.insert(entries, e)
+		end
+	end
+	-- 1) корни, скорость, база
+	local myChar = self.player.Character
+	for _, e in ipairs(entries) do
+		e.isLocal = (e.model == myChar)
+		local rp = e.root.Position
+		local inst = (rp - e.lastPos) / math.max(dt, 1 / 240)
+		e.lastPos = rp
+		inst = V(inst.X, 0, inst.Z)
+		if inst.Magnitude > 40 then
+			inst = Vector3.zero -- телепорт
+			e.visPos = rp
+		end
+		e.vel = e.vel:Lerp(inst, 1 - math.exp(-14 * dt))
+		if e.isLocal then
+			e.visPos = rp
+		else
+			e.visPos = e.visPos:Lerp(rp, 1 - math.exp(-28 * dt))
+			if (e.visPos - rp).Magnitude > 6 then
+				e.visPos = rp
+			end
+		end
+		e.physRoot = groundCF(e.visPos - V(0, G, 0), e.root.CFrame.LookVector)
+		e.oppModel = self:Opponent(e.model)
+		-- безопасность: «висящий» удерживаемый клип без ответа сервера
+		local tr = e.anim.track
+		if tr and not tr.anchor and tr.anim.hold and e.anim:TrackTime(now) > tr.anim.dur + 1.2 then
+			e.anim:Stop(now, 0.2)
+		end
+	end
+	for _, e in ipairs(entries) do
+		local oppE = e.oppModel and self.ws[e.oppModel] or nil
+		e.oppE = oppE
+		e.base = self:BuildBase(e, e.physRoot, oppE, now)
+		-- кто сейчас управляет ногами
+		local tr = e.anim.track
+		local controlled = tr ~= nil and (tr.anchor ~= nil or tr.anim.keys.footL ~= nil or tr.anim.keys.footR ~= nil)
+		if e.controlled and not controlled then
+			-- клип закончился: ставим ступни туда, где они реально стоят
+			local cf = e.anim.parts
+			for _, side in ipairs({ "L", "R" }) do
+				local a = cf["Ankle" .. side]
+				if a then
+					e.feet[side].pos = a
+					e.feet[side].stepping = false
+				end
+			end
+		end
+		e.controlled = controlled
+		if controlled then
+			local out = {}
+			for _, side in ipairs({ "L", "R" }) do
+				local f = e.feet[side]
+				out[side] = f.pos or (e.physRoot * V(0, 0.3, 0))
+			end
+			e.feetWorld = out
+		else
+			e.feetWorld = self:StepFeet(e, e.physRoot, now, dt)
+		end
+	end
+	-- 2) поза: два прохода, чтобы руки точно цеплялись за соперника в этом же кадре
+	for pass = 1, 2 do
+		for _, e in ipairs(entries) do
+			local oppParts = e.oppE and e.oppE.anim.parts or nil
+			local lookAt = oppParts and oppParts.Head and oppParts.Head.Position or nil
+			e.anim:Evaluate(now, e.physRoot, e.base, e.feetWorld, oppParts, lookAt)
+		end
+	end
+	-- 3) применяем
+	local parts, cfs = {}, {}
+	for _, e in ipairs(entries) do
+		local solved = e.anim.parts
+		for _, p in ipairs(e.list) do
+			local cf = solved[p.Name]
+			if cf then
+				table.insert(parts, p)
+				table.insert(cfs, cf)
+			end
+		end
+	end
+	if #parts > 0 then
+		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
+-- Для камеры
+function Visuals:PartCF(model, name)
+	local e = self.ws[model]
+	return e and e.anim.parts[name] or nil
+end
+
+function Visuals:VisualRoot(model)
+	local e = self.ws[model]
+	return e and e.anim.rootCF or nil
+end
+
+function Visuals:TrackName(model)
+	local e = self.ws[model]
+	return e and e.anim.track and e.anim.track.name or nil, e and e.anim:TrackTime(Net.Now()) or 0
+end
+
+return Visuals
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+</roblox>
