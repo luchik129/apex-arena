@@ -71,6 +71,36 @@ Moves.Actions = {
 	Stunned = { busy = 0.4, lockMove = 0.25 },
 	Snapped = { busy = 0.5, lockMove = 0.45 },
 	Whiff = { busy = 0.8, lockMove = 0.8 },
+	Fake = { busy = 0.24, lockMove = 0.12 }, -- финт: смена уровня без прохода
+	Bit = { busy = 0.55, lockMove = 0.55 }, -- «купился» на финт (спрол/даунблок в пустоту)
+	WristGrab = { busy = 0.2, lockMove = 0 },
+}
+
+-- Проход: удержание кнопки после нажатия = «дожим» (drive): проход летит дальше и
+-- в клинче сразу сильнее. Повторное нажатие той же кнопки (или HAND) во время
+-- смены уровня = ФИНТ. Нажатие другой кнопки прохода во время смены уровня = смена прохода.
+Moves.Drive = {
+	extraReach = 0.8, -- насколько дальше «долетает» проход при удержании
+	startBonus = 0.1, -- стартовый бонус в клинче за ноги
+}
+Moves.FakeGrace = 0.05 -- финт засчитывается, если нажат не позже конца смены уровня + это
+Moves.BitWindow = 0.45 -- защита, начатая за столько до/во время финта, «покупается»
+Moves.FakeOpening = 0.9 -- после удачного финта столько секунд следующий проход быстрее
+Moves.FakeOpeningScale = 0.55
+
+-- Расположение в позициях (студы, относительно «якоря»)
+Moves.MatOffset = { 1.3, -0.25 } -- верхний относительно нижнего в партере: (вправо, вперёд)
+Moves.FrontDist = 2.25 -- захват головы: дистанция между корнями
+
+-- Чем заканчивается клинч за ноги (тейкдаун) и как приземляется соперник
+--   seq — связка-добивание; land — поза нижнего после; flight — бросок с полётом (на спину)
+Moves.Finish = {
+	SingleLeg = { seq = "TD_Single", land = "Base", cradle = true, label = "SINGLE LEG" },
+	DoubleLeg = { seq = "TD_Double", land = "Base", label = "DOUBLE LEG",
+		-- дожал с удержанием и силами — «бласт»: соперник летит на спину
+		blast = { land = "Exposure", ang = 0.5, kind = "Blast", label = "BLAST DOUBLE" } },
+	HighCrotch = { seq = "TD_HighCrotch", land = "Base", label = "HIGH CROTCH",
+		blast = { land = "Exposure", ang = 0.35, kind = "Tilt", label = "LIFT & RETURN" } },
 }
 
 -- Парные связки (оба борца, позиции считаются от «якоря» — корня атакующего A,
@@ -89,7 +119,7 @@ Moves.Sequences = {
 	Stuffed_Block = { dur = 0.9, dDist = 1.85, goBehind = { 0.18, 0.75 },
 		final = { A = { 0, -0.5, 0 }, D = { 0, 3.2, 180 } } },
 	GoBehind = { dur = 1.05, dDist = 1.9, scorer = "D",
-		final = { A = { 0, 0, 0 }, D = { 1.3, -0.2, 0 } } },
+		final = { A = { 0, 0, 0 }, D = { 1.3, -0.25, 0 } } },
 }
 
 -- Хендфайт

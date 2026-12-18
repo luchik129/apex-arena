@@ -8,6 +8,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Moves = require(Shared:WaitForChild("Moves"))
 local Net = require(Shared:WaitForChild("Net"))
+local Context = require(Shared:WaitForChild("Context"))
 
 local InputRemote = Net.Get("Input")
 
@@ -33,6 +34,7 @@ function Controller.new(visuals, input)
 	self.frozen = false
 	self.buffer = nil
 	self.pushBack = 0
+	self.held = {}
 	return self
 end
 
@@ -72,11 +74,9 @@ end
 ------------------------------------------------------------------------------------------
 -- Действия
 ------------------------------------------------------------------------------------------
--- Какое действие руками получится (то же правило, что на сервере)
+-- Какое действие руками получится (то же правило, что на сервере) — для мгновенной анимации
 function Controller:PredictHand(oppModel)
-	if self.char:GetAttribute("Tie") == true then
-		return "Snap"
-	end
+	local myGrip = self.char:GetAttribute("Grip") or ""
 	if oppModel then
 		local name, t = self.visuals:TrackName(oppModel)
 		if name == "Reach" and t >= Config.Hands.ParryFrom and t <= Config.Hands.ParryTo then
@@ -85,57 +85,105 @@ function Controller:PredictHand(oppModel)
 		if name == "Snap" and t <= Config.Hands.SnapTime then
 			return "Clear"
 		end
-		if oppModel:GetAttribute("Tie") == true then
+	end
+	if myGrip == "Collar" then
+		return "Snap"
+	end
+	if oppModel then
+		local og = oppModel:GetAttribute("Grip") or ""
+		if og == "Collar" then
 			return "Clear"
+		elseif og == "Wrist" then
+			return nil -- вырываем руку удержанием
 		end
 	end
 	return "Reach"
 end
 
-function Controller:TryAction(name)
+-- Нажатие/отпускание кнопки-слота
+function Controller:Slot(slot, down)
 	if not self:Active() then
 		return
 	end
 	local now = Net.Now()
-	if self.inSeq then
-		if name == "Hand" then
-			InputRemote:FireServer(name, now) -- заход за спину после спроула
-		end
+	if not down then
+		self.held[slot] = nil
+		InputRemote:FireServer("R", slot, now)
 		return
 	end
-	if self.frozen then
+	self.held[slot] = now
+	local state = self.visuals:StateOf(self.char)
+	if state ~= "Neutral" or self.frozen or self.root.Anchored then
+		-- позиционная борьба: всё решает сервер, тут просто отправляем
+		InputRemote:FireServer("P", slot, now)
 		return
+	end
+	local shotName = Context.ShotSlot[slot]
+	-- финт / смена прохода во время смены уровня
+	if self.shot and now <= self.shot.t0 + self.shot.windup + Moves.FakeGrace then
+		if shotName == self.shot.name or slot == "H" then
+			self.shot = nil
+			local d = Moves.Actions.Fake
+			self.busyUntil = now + d.busy
+			self.lockUntil = now + d.lockMove
+			self.visuals:PlayLocal(self.char, "Fake", now)
+			InputRemote:FireServer("P", slot, now)
+			return
+		elseif shotName then
+			local m = Moves.Shots[shotName]
+			local w = m.windup * 0.6
+			self.shot = { name = shotName, t0 = now, windup = w, contact = now + w + m.shoot, def = m }
+			self.busyUntil = self.shot.contact + 2
+			self.lockUntil = self.busyUntil
+			self.visuals:PlayLocal(self.char, shotName, now)
+			InputRemote:FireServer("P", slot, now)
+			return
+		end
 	end
 	if now < self.busyUntil then
 		-- буфер ввода: нажал чуть раньше — сработает, как только освободишься
-		self.buffer = { name = name, untilT = now + 0.18 }
+		self.buffer = { slot = slot, untilT = now + 0.18 }
 		return
 	end
+	self:DoPress(slot, now)
+end
+
+function Controller:DoPress(slot, now)
 	self.buffer = nil
 	local oppModel = self:Opponent()
-	local animName = name
-	if Moves.Shots[name] then
-		local m = Moves.Shots[name]
-		self.shot = { name = name, t0 = now, windup = m.windup, contact = now + m.windup + m.shoot, def = m }
+	local shotName = Context.ShotSlot[slot]
+	local animName = nil
+	if shotName then
+		local m = Moves.Shots[shotName]
+		self.shot = { name = shotName, t0 = now, windup = m.windup, contact = now + m.windup + m.shoot, def = m }
 		self.busyUntil = self.shot.contact + 2
 		self.lockUntil = self.busyUntil
-	elseif name == "Sprawl" or name == "Downblock" then
+		animName = shotName
+	elseif slot == "D1" or slot == "D2" then
+		local name = (slot == "D1") and "Sprawl" or "Downblock"
 		local d = Moves.Actions[name]
 		self.busyUntil = now + d.busy
 		self.lockUntil = now + d.lockMove
 		if name == "Sprawl" then
 			self.pushBack = now + 0.14
 		end
-	elseif name == "Hand" then
+		animName = name
+	elseif slot == "H" then
 		animName = self:PredictHand(oppModel)
-		local d = Moves.Actions[animName]
-		self.busyUntil = now + d.busy
-		self.lockUntil = now + (d.lockMove or 0)
-	else
-		return
+		local d = animName and Moves.Actions[animName]
+		if d then
+			self.busyUntil = now + d.busy
+			self.lockUntil = now + (d.lockMove or 0)
+		end
 	end
-	self.visuals:PlayLocal(self.char, animName, now)
-	InputRemote:FireServer(name, now)
+	if animName then
+		self.visuals:PlayLocal(self.char, animName, now)
+	end
+	InputRemote:FireServer("P", slot, now)
+	-- если кнопку уже отпустили (сработал буфер) — сразу и отпускание
+	if not self.held[slot] then
+		InputRemote:FireServer("R", slot, now)
+	end
 end
 
 function Controller:OnEvent(ev)
@@ -162,8 +210,8 @@ function Controller:OnEvent(ev)
 				self.oppShotUntil = ev.t0 + m.windup + m.shoot + 0.6
 			end
 		end
-	elseif ev.type == "Seq" then
-		if ev.a == me or ev.d == me then
+	elseif ev.type == "Pos" then
+		if (ev.o == me or ev.d == me) and ev.state ~= "Neutral" then
 			self.inSeq = true
 			self.shot = nil
 			self.vel = Vector3.zero
@@ -190,9 +238,11 @@ function Controller:OnEvent(ev)
 			self.shot = nil
 		end
 	elseif ev.type == "Reject" then
-		self.shot = nil
-		self.busyUntil = now
-		self.lockUntil = now
+		if self.shot or now < self.busyUntil then
+			self.shot = nil
+			self.busyUntil = now
+			self.lockUntil = now
+		end
 	end
 end
 
@@ -218,7 +268,7 @@ function Controller:Update(dt)
 		elseif now >= self.busyUntil then
 			local b = self.buffer
 			self.buffer = nil
-			self:TryAction(b.name)
+			self:DoPress(b.slot, now)
 		end
 	end
 	local M = Config.Move
@@ -284,7 +334,8 @@ function Controller:Update(dt)
 			self.vel = -fwd * 7
 		end
 	else
-		local maxSpeed = M.StanceSpeed
+		local stam = (self.char:GetAttribute("Stamina") or 100) / 100
+		local maxSpeed = M.StanceSpeed * (0.8 + 0.2 * stam)
 		if wish.Magnitude > 0.05 and wish.Unit:Dot(fwd) < -0.3 then
 			maxSpeed = M.BackSpeed
 		end
@@ -301,7 +352,7 @@ function Controller:Update(dt)
 
 	-- корпус к корпусу без «проникания»; в захвате шеи — держимся рядом
 	if dirOpp and not self.shot and now > self.oppShotUntil then
-		local tied = (self.char:GetAttribute("Tie") == true) or (oppModel and oppModel:GetAttribute("Tie") == true)
+		local tied = ((self.char:GetAttribute("Grip") or "") ~= "") or (oppModel and (oppModel:GetAttribute("Grip") or "") ~= "")
 		local minSep = tied and M.TieSeparation or M.MinSeparation
 		if dist < minSep then
 			self.vel = self.vel - dirOpp * (minSep - dist) * 10

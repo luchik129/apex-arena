@@ -2,8 +2,11 @@
 -- Динамичная «спортивная» камера (как в волейболе/баскетболе на Roblox):
 --  * 3-е лицо: близко, через плечо, всегда держит в кадре обоих борцов;
 --    сама поворачивается за схваткой, на проходе ныряет ниже и «пинает» FOV;
---  * 1-е лицо: из головы борца (видны свои руки в хендфайте), взгляд на соперника;
---  * на тейкдаунах — короткий кинематографичный облёт сбоку + тряска на ударе о ковёр;
+--  * 1-е лицо: чуть позади глаз, широкий FOV, взгляд на грудь/руки соперника —
+--    видно и свои руки, и его руки в хендфайте;
+--  * в позициях (нога, захват головы) — камера сбоку на 3/4, видно обоих целиком;
+--  * в партере и на спине — приподнятая камера сбоку от нижнего, видно, кто сверху;
+--  * на тейкдаунах и бросках — кинематографичный облёт + тряска на ударе о ковёр;
 --  * свайп/ПКМ слегка доворачивает камеру, отпустил — она возвращается сама.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
@@ -53,10 +56,7 @@ end
 
 function CameraRig:ToggleMode()
 	self.mode = (self.mode == "Third") and "First" or "Third"
-	local char = self.player.Character
-	if char then
-		self.visuals:SetFirstPerson(char, self.mode == "First")
-	end
+	self.headHidden = nil -- пересчитается в Update
 	return self.mode
 end
 
@@ -64,12 +64,26 @@ function CameraRig:Shake(amount)
 	self.shake = math.max(self.shake, amount)
 end
 
+function CameraRig:Cinematic(t0, dur, anchor, slamAt, power)
+	local now = Net.Now()
+	self.cine = {
+		t0 = t0,
+		untilT = t0 + dur,
+		anchor = anchor,
+		side = self.posSide or 1,
+	}
+	if slamAt then
+		task.delay(math.max(0, t0 + slamAt - now), function()
+			self:Shake(power or 0.5)
+		end)
+	end
+end
+
 function CameraRig:OnEvent(ev)
 	local char = self.player.Character
-	if not char then
+	if not char or char:GetAttribute("MatchId") ~= ev.m then
 		return
 	end
-	local now = Net.Now()
 	if ev.type == "Act" then
 		if Moves.Shots[ev.a] and (ev.w == char) then
 			self.fovKick = Config.Camera.ShotFovKick
@@ -80,19 +94,38 @@ function CameraRig:OnEvent(ev)
 		elseif ev.a == "Sprawl" then
 			self:Shake(0.15)
 		end
-	elseif ev.type == "Seq" and (ev.a == char or ev.d == char) then
-		local scoring = string.sub(ev.name, 1, 3) == "TD_" or ev.name == "GoBehind"
-		local dur = Moves.Sequences[ev.name] and Moves.Sequences[ev.name].dur or 1
-		self.cine = {
-			t0 = ev.t0,
-			untilT = ev.t0 + dur + (scoring and Config.Scoring.ResetDelay or 0.1),
-			anchor = ev.anchor,
-			side = (math.random() < 0.5) and 1 or -1,
-		}
-		local slamAt = scoring and (ev.name == "GoBehind" and 0.35 or 0.7) or 0.12
-		task.delay(math.max(0, ev.t0 + slamAt - now), function()
-			self:Shake(scoring and 0.6 or 0.3)
-		end)
+	elseif ev.type == "Pos" then
+		local involved = (ev.o == char or ev.d == char)
+		local tr = ev.trans or {}
+		if not involved then
+			return
+		end
+		if tr.seq then
+			local seq = Moves.Sequences[tr.seq]
+			local dur = seq and seq.dur or 1
+			local scoring = string.sub(tr.seq, 1, 3) == "TD_" or tr.seq == "GoBehind"
+			self:Cinematic(ev.t0, dur + 0.25, ev.anchor, scoring and ((tr.seq == "GoBehind") and 0.35 or 0.75) or 0.12, scoring and 0.6 or 0.3)
+		elseif tr.flight then
+			-- бросок: облёт на время полёта и сильная тряска на приземлении
+			local dur = tr.dur or 0.6
+			self:Cinematic(ev.t0, dur + 0.55, ev.anchor, dur, 0.85)
+			self.fovKick = Config.Camera.ShotFovKick
+		elseif ev.state == "Front" then
+			self:Shake(0.3)
+		elseif ev.state == "Over" then
+			self.cine = nil
+		end
+	elseif ev.type == "Sub" then
+		if ev.flight then
+			self:Shake(0.2)
+			task.delay(ev.dur or 0.5, function()
+				self:Shake(0.7)
+			end)
+		elseif ev.move == "Breakdown" or ev.move == "Chopped" then
+			self:Shake(0.35)
+		end
+	elseif ev.type == "Ref" and ev.g == "Fall" then
+		self:Shake(0.5)
 	elseif ev.type == "Neutral" then
 		for _, m in ipairs(ev.ws or {}) do
 			if m == char then
@@ -142,32 +175,114 @@ function CameraRig:Update(dt)
 
 	local targetPos, targetFocus, fov
 	local cine = self.cine
-	if cine and now > cine.untilT then
+	if cine and (now > cine.untilT or now < cine.t0 - 1) then
 		self.cine = nil
 		cine = nil
 	end
 
-	if self.mode == "First" and not cine then
-		local eye = (headCF * CFrame.new(0, 0.1, -0.35)).Position
-		local tgt = oppHead and oppHead.Position:Lerp(them, 0.35) or (eye + headCF.LookVector * 5)
-		local dir = (tgt - eye)
-		local yawCF = CFrame.Angles(0, self.manualYaw, 0)
-		dir = yawCF:VectorToWorldSpace(dir)
+	local state, role, vs = self.visuals:StateOf(char)
+	local positional = (state == "Leg" or state == "Front" or state == "Mat" or state == "Exposure" or state == "Trans")
+	local mid = (me + them) / 2
+
+	-- с какой стороны от линии борцов стоит камера (выбираем ближнюю, чтобы не было рывков)
+	local line = flat(them - me)
+	if line.Magnitude < 0.1 then
+		line = flat(pelvis.LookVector)
+	end
+	line = line.Unit
+	local perp = Vector3.yAxis:Cross(line) -- вправо от тебя, если смотреть на соперника
+	-- сторона камеры: в позициях — напротив судьи (он не загораживает, как на ТВ),
+	-- в нейтрали — та, где камера уже стоит (без рывков)
+	local refPos = self.visuals.referee and self.visuals.referee:Position(char:GetAttribute("MatchId"))
+	local wantSide = nil
+	if (positional or cine) and refPos then
+		local d = flat(refPos - mid):Dot(perp)
+		if math.abs(d) > 0.8 then
+			wantSide = (d > 0) and -1 or 1
+		end
+	elseif self.pos then
+		local d = flat(self.pos - mid):Dot(perp)
+		if math.abs(d) > 1.5 then
+			wantSide = (d > 0) and 1 or -1
+		end
+	end
+	if wantSide and wantSide ~= self.posSide then
+		-- смена стороны, только если желание держится (гистерезис), чтобы не дёргать
+		if self.sideWish ~= wantSide then
+			self.sideWish = wantSide
+			self.sideWishT = now
+		end
+		if not self.posSide or now - self.sideWishT > 0.35 then
+			self.posSide = wantSide
+		end
+	else
+		self.sideWish = nil
+	end
+	self.posSide = self.posSide or 1
+	if cine then
+		cine.side = self.posSide
+	end
+
+	-- в 1-м лице голову прячем только когда камера реально в голове
+	local hideHead = (self.mode == "First" and not cine and not positional and state ~= "Over")
+	if hideHead ~= self.headHidden then
+		self.headHidden = hideHead
+		self.visuals:SetFirstPerson(char, hideHead)
+	end
+
+	if hideHead then
+		-- 1-е лицо: камера позади глаз и чуть выше, взгляд на грудь/руки соперника, широкий FOV
+		local yawOnly = CFrame.lookAt(headCF.Position, headCF.Position + flat(headCF.LookVector) + V(0, 0, 0.0001))
+		local eye = (yawOnly * CFrame.new(0, C.FirstPersonUp, C.FirstPersonBack)).Position
+		local tgt
+		if oppHead and oppPelvis then
+			tgt = oppHead.Position:Lerp(oppPelvis.Position, C.FirstPersonAim)
+		else
+			tgt = eye + flat(headCF.LookVector) * 5 - V(0, 1, 0)
+		end
+		local dir = CFrame.Angles(0, self.manualYaw, 0):VectorToWorldSpace(tgt - eye)
 		targetPos = eye
 		targetFocus = eye + dir.Unit * 6 + V(0, self.manualPitch * 3, 0)
 		fov = C.FirstPersonFov
-		self.pos = targetPos
+		self.pos = self.pos and damp(self.pos, targetPos, 30, dt) or targetPos
 		self.focus = self.focus and damp(self.focus, targetFocus, 18, dt) or targetFocus
 	else
+		local manual = CFrame.Angles(0, self.manualYaw, 0)
 		if cine then
 			-- кинематографичный облёт сбоку
-			local a = math.clamp((now - cine.t0) / (cine.untilT - cine.t0), 0, 1)
-			local mid = (me + them) / 2
-			local side = cine.anchor.RightVector * cine.side
+			local a = math.clamp((now - cine.t0) / math.max(cine.untilT - cine.t0, 0.1), 0, 1)
+			local side = perp * cine.side
 			local around = CFrame.Angles(0, (a - 0.5) * 0.9 * cine.side + self.manualYaw, 0):VectorToWorldSpace(side)
 			targetFocus = mid + V(0, -0.4, 0)
-			targetPos = mid + around * C.CinematicDistance + V(0, 3.2 - a * 0.8, 0)
-			fov = C.BaseFov - 6
+			targetPos = mid + around * C.CinematicDistance * 0.8 + V(0, 3.4 - a * 0.9, 0)
+			fov = C.BaseFov - 4
+		elseif state == "Mat" or state == "Exposure" then
+			-- партер: приподнятая камера сбоку от нижнего (видно, кто сверху и куда его ломают)
+			local d = vs and vs.d
+			local dRoot = d and self.visuals:VisualRoot(d)
+			local dPel = d and self.visuals:PartCF(d, "Pelvis")
+			local base = dRoot or pelvis
+			local center = dPel and dPel.Position:Lerp(mid, 0.4) or mid
+			-- судья в партере стоит слева-спереди от нижнего, камера — справа-спереди
+			local side = base.RightVector
+			local fwd = flat(base.LookVector)
+			if fwd.Magnitude < 0.1 then
+				fwd = line
+			end
+			fwd = fwd.Unit
+			local dir = manual:VectorToWorldSpace((side * 0.85 + fwd * 0.55).Unit)
+			local dist = C.MatDistance * (self.mode == "First" and 0.8 or 1)
+			targetFocus = center + V(0, 0.2, 0)
+			targetPos = center + dir * dist + V(0, C.MatHeight + self.manualPitch * 4, 0)
+			fov = C.BaseFov
+		elseif positional then
+			-- нога / захват головы: сбоку на 3/4 от тебя, оба в кадре целиком
+			local back = -line
+			local dir = manual:VectorToWorldSpace((perp * self.posSide * 0.9 + back * 0.45).Unit)
+			local dist = C.BattleDistance * (self.mode == "First" and 0.8 or 1)
+			targetFocus = mid + V(0, 0.1, 0)
+			targetPos = mid + dir * dist + V(0, 3.6 + self.manualPitch * 4, 0)
+			fov = C.BaseFov
 		else
 			-- 3-е лицо: за спиной, через плечо, оба борца в кадре
 			local back = flat(me - them)
@@ -175,7 +290,7 @@ function CameraRig:Update(dt)
 				back = -flat(pelvis.LookVector)
 			end
 			back = back.Unit
-			back = CFrame.Angles(0, self.manualYaw, 0):VectorToWorldSpace(back)
+			back = manual:VectorToWorldSpace(back)
 			local right = back:Cross(Vector3.yAxis) * -1
 			local trackName = self.visuals:TrackName(char)
 			local low = (trackName and Moves.Shots[trackName]) and 1 or 0

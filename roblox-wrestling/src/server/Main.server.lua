@@ -96,15 +96,16 @@ Players.PlayerRemoving:Connect(function(player)
 	end
 end)
 
-InputRemote.OnServerEvent:Connect(function(player, action, stamp)
-	if type(action) ~= "string" then
+-- Ввод: ("P", слот, время) нажал · ("R", слот, время) отпустил · ("Choose", вариант) · ("BotLevel", n)
+InputRemote.OnServerEvent:Connect(function(player, kind, a, b)
+	if type(kind) ~= "string" then
 		return
 	end
 	local info = byPlayer[player]
 	if not info or not info.match or not info.w then
 		return
 	end
-	info.match:HandleInput(info.w, action, stamp)
+	info.match:HandleInput(info.w, kind, a, b)
 end)
 
 RunService.Heartbeat:Connect(function(dt)

@@ -1,25 +1,27 @@
 --!nonstrict
 -- Ввод: клавиатура, геймпад, сенсор (свой плавающий стик слева + кнопки справа).
--- Наружу: GetMove() -> Vector2 (x вправо, y вперёд), OnAction(name), ConsumeLook() -> Vector2.
+-- Наружу: GetMove() -> Vector2 (x вправо, y вперёд), OnSlot(fn(slot, down)), ConsumeLook() -> Vector2.
+-- Кнопки — это «слоты» (A1 A2 A3 H D1 D2): что они делают, зависит от позиции (см. Context.lua).
+-- Важно и нажатие, и отпускание: удержание продлевает действие.
 local UserInputService = game:GetService("UserInputService")
 
 local Input = {}
 Input.__index = Input
 
 Input.Keys = {
-	[Enum.KeyCode.E] = "Hand",
-	[Enum.KeyCode.J] = "SingleLeg",
-	[Enum.KeyCode.K] = "DoubleLeg",
-	[Enum.KeyCode.L] = "HighCrotch",
-	[Enum.KeyCode.Space] = "Sprawl",
-	[Enum.KeyCode.F] = "Downblock",
+	[Enum.KeyCode.E] = "H",
+	[Enum.KeyCode.J] = "A1",
+	[Enum.KeyCode.K] = "A2",
+	[Enum.KeyCode.L] = "A3",
+	[Enum.KeyCode.Space] = "D1",
+	[Enum.KeyCode.F] = "D2",
 	-- геймпад
-	[Enum.KeyCode.ButtonX] = "Hand",
-	[Enum.KeyCode.ButtonB] = "SingleLeg",
-	[Enum.KeyCode.ButtonY] = "DoubleLeg",
-	[Enum.KeyCode.ButtonR1] = "HighCrotch",
-	[Enum.KeyCode.ButtonA] = "Sprawl",
-	[Enum.KeyCode.ButtonL1] = "Downblock",
+	[Enum.KeyCode.ButtonX] = "H",
+	[Enum.KeyCode.ButtonB] = "A1",
+	[Enum.KeyCode.ButtonY] = "A2",
+	[Enum.KeyCode.ButtonR1] = "A3",
+	[Enum.KeyCode.ButtonA] = "D1",
+	[Enum.KeyCode.ButtonL1] = "D2",
 }
 
 local MOVE = {
@@ -54,7 +56,7 @@ function Input.new(hud)
 			end
 			local a = Input.Keys[io.KeyCode]
 			if a then
-				self:Fire(a)
+				self:Fire(a, true)
 			end
 			if io.KeyCode == Enum.KeyCode.V or io.KeyCode == Enum.KeyCode.ButtonSelect then
 				for _, f in ipairs(self.camToggle) do
@@ -66,6 +68,10 @@ function Input.new(hud)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(io)
+		local a = Input.Keys[io.KeyCode]
+		if a then
+			self:Fire(a, false)
+		end
 		if MOVE[io.KeyCode] then
 			self.held[io.KeyCode] = nil
 		elseif io.UserInputType == Enum.UserInputType.MouseButton2 then
@@ -143,7 +149,7 @@ function Input.new(hud)
 	return self
 end
 
-function Input:OnAction(fn)
+function Input:OnSlot(fn)
 	table.insert(self.listeners, fn)
 end
 
@@ -151,9 +157,9 @@ function Input:OnCameraToggle(fn)
 	table.insert(self.camToggle, fn)
 end
 
-function Input:Fire(a)
+function Input:Fire(slot, down)
 	for _, f in ipairs(self.listeners) do
-		f(a)
+		f(slot, down)
 	end
 end
 

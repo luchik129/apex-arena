@@ -29,6 +29,11 @@ function Animator:Play(name, anim, t0, speed, anchor, now, blend)
 	self.track = { name = name, anim = anim, t0 = t0, speed = speed or 1, anchor = anchor }
 end
 
+-- Плавно перейти от текущей позы к тому, что будет дальше (смена позиции без клипа)
+function Animator:Blend(now, blend)
+	self:_snap(now, blend or 0.25)
+end
+
 function Animator:Stop(now, blend)
 	if self.track then
 		self:_snap(now, blend or 0.16)
@@ -78,7 +83,13 @@ function Animator:Evaluate(now, physRootCF, baseLocal, feetWorld, opp, lookAt)
 	end
 
 	-- базовая поза в мире
-	local base = Pose.Worldify(Pose.Copy(baseLocal), rootCF, opp)
+	local base
+	if baseLocal.__world then
+		base = Pose.Copy(baseLocal) -- уже в мире (позиционные позы из Stances)
+		base.__world = nil
+	else
+		base = Pose.Worldify(Pose.Copy(baseLocal), rootCF, opp)
+	end
 	if feetWorld and not (tr and tr.anchor) then
 		base.footL = feetWorld.L
 		base.footR = feetWorld.R

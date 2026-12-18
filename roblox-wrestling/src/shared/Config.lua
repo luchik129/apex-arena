@@ -64,9 +64,72 @@ Config.Net = {
 	BusyTolerance = 0.12,
 }
 
+-- Очки по правилам NFHS (школьный фолкстайл США, сезон 2024-25 и новее)
 Config.Scoring = {
 	Takedown = 3,
-	ResetDelay = 1.6, -- пауза после тейкдауна до разведения в центр
+	Escape = 1,
+	Reversal = 2,
+	-- ниар-фолл: сколько секунд держал спину соперника под критерием -> столько очков (2..4)
+	NearFallMin = 2,
+	NearFallMax = 4,
+	FallSeconds = 2, -- обе лопатки прижаты 2 с = туше (fall), схватка окончена
+	TechFall = 15, -- разница 15 очков = техническое преимущество
+	ResetDelay = 1.6, -- пауза после остановки до рестарта
+}
+
+-- Регламент схватки
+Config.Rules = {
+	Periods = 3,
+	PeriodLength = 120, -- 3 периода по 2 минуты (школьный стандарт)
+	OvertimeLength = 60, -- овертайм «до первого очка»
+	ChoiceTimeout = 8, -- сколько ждём выбор позиции во 2-м и 3-м периоде
+	StallNoAttempt = 25, -- нейтраль: столько секунд без атак (при активном сопернике) = пассивность
+	StallBottom = 18, -- партер: нижний без попыток выйти
+	StallTop = 24, -- партер: верхний без попыток перевернуть
+	-- NFHS: 1-е — предупреждение, затем 1, 1, 2 очка сопернику, 5-е — дисквалификация
+	StallPenalty = { 0, 1, 1, 2 },
+	Stalemate = 8, -- клинч без прогресса в позиции — судья разводит
+	NextMatchDelay = 7,
+}
+
+-- Выносливость: не даёт спамить. Каждое действие тратит, удержания тратят в секунду.
+Config.Stamina = {
+	Max = 100,
+	Regen = 11, -- в нейтрали, когда ничего не делаешь
+	RegenDelay = 0.7, -- пауза после действия, потом пойдёт восстановление
+	RegenMat = 6, -- в партере/клинче (если ничего не держишь)
+	SpamDecay = 1.0, -- «счётчик спама» уменьшается на столько в секунду
+	SpamCostMult = 0.35, -- каждое быстрое повторение дороже на 35%
+	Gassed = 12, -- ниже — проходы невозможны, всё медленнее
+	Cost = {
+		SingleLeg = 11, DoubleLeg = 14, HighCrotch = 12, Fake = 4, Switch = 4,
+		Sprawl = 9, Downblock = 6, Reach = 3, Snap = 8, Parry = 2, Strip = 4,
+		Chain = 7, Whizzer = 6, SpinBehind = 9, ReShot = 10, ClearHead = 5, Release = 0,
+		StandUp = 10, SitOut = 8, TurnIn = 7, Switch_ = 12, Granby = 14, HandControl = 5, CutHands = 6,
+		Breakdown = 9, HalfNelson = 10, Cradle = 13, MatReturn = 12, Tilt = 11, Cut = 0,
+		HipHeist = 9,
+	},
+	-- удержание (в секунду)
+	Hold = {
+		Drive = 8, HipsBack = 8, Pressure = 5, HeadUp = 6,
+		Ride = 1.6, Base = 1.6, BuildUp = 3, Lock = 4, Post = 4,
+		Sink = 6, Bridge = 9, Wrist = 4, SprawlHold = 10, BlockHold = 5,
+	},
+	-- что тратится у соперника, пока ты держишь (давление)
+	Pressure = { Ride = 1.5, Pressure = 3, Sink = 4, Drive = 2, Wrist = 1.5 },
+}
+
+-- Позиционные «борьбы» (клинч за ноги, захват головы, партер, удержание на лопатках).
+-- Счётчик m: 0..1, чем больше — тем лучше атакующему/верхнему.
+Config.Battle = {
+	Momentum = 0.35, -- «инерция»: кто ведёт в позиции, тому легче дожать (против вечных клинчей)
+	Opening = 0.45, -- |sway| больше этого = момент для приёма (видно по качанию корпуса)
+	Leg = { Drive = 0.34, HipsBack = 0.40, Chain = 0.25, ChainMiss = 0.08, Whizzer = 0.25, WhizzerMiss = 0.08,
+		PassiveO = 0.08, PassiveD = 0.07 },
+	Front = { Pressure = 0.25, HeadUp = 0.30, ClearHead = 0.12, ClearHeadOpen = 0.22, SpinMin = 0.55, SpinAuto = 0.78 },
+	Mat = { Ride = 0.14, Base = 0.14, BuildUpTime = 1.2, Lock = 0.2, Post = 0.2, FlatDrift = 0.05,
+		HandControl = 0.15, HandControlOpen = 0.25, CradleWindow = 0.45 },
+	Exposure = { Sink = 0.26, Bridge = 0.21, HipHeist = 0.24, Passive = 0.06, Criteria = 0.5, Pinned = 0.95 },
 }
 
 -- Камера
@@ -78,7 +141,13 @@ Config.Camera = {
 	Stiffness = 9, -- «пружина» позиции
 	LookStiffness = 12,
 	BaseFov = 70,
-	FirstPersonFov = 82,
+	FirstPersonFov = 100, -- широкий обзор: видно свои руки и руки соперника
+	FirstPersonBack = 0.55, -- камера чуть позади глаз (видны свои плечи и руки)
+	FirstPersonUp = 0.3,
+	FirstPersonAim = 0.65, -- 0 = смотреть в голову соперника, 1 = в его таз (ниже = видно руки)
+	MatDistance = 7.5, -- камера в партере (сбоку-сверху)
+	MatHeight = 4.6,
+	BattleDistance = 8.5,
 	ShotFovKick = 9,
 	MaxManualYaw = math.rad(70),
 	ManualReturnSpeed = 2.2,
@@ -87,6 +156,15 @@ Config.Camera = {
 
 -- Помощь новичку: подсветка начала прохода соперника кольцом на ковре
 Config.ShowTelegraph = true
+-- Кольцо тайминга на нужной кнопке защиты, когда соперник проходит
+Config.ShowTimingRing = true
+
+-- Звуки. Свисток: вставь сюда id свистка из Creator Store (rbxassetid://...),
+-- пока стоит встроенный звук с высоким тоном.
+Config.Sounds = {
+	Whistle = "rbxasset://sounds/electronicpingshort.wav",
+	WhistlePitch = 2.4,
+}
 
 Config.Colors = {
 	Skin = { Color3.fromRGB(234, 192, 160), Color3.fromRGB(198, 145, 105), Color3.fromRGB(141, 95, 66), Color3.fromRGB(92, 62, 45) },
@@ -98,6 +176,9 @@ Config.Colors = {
 	AnkleB = Color3.fromRGB(30, 170, 60), -- зелёная лента
 	Shoe = Color3.fromRGB(25, 25, 28),
 	Headgear = Color3.fromRGB(20, 20, 22),
+	RefShirt = Color3.fromRGB(235, 235, 235),
+	RefStripe = Color3.fromRGB(20, 20, 20),
+	RefPants = Color3.fromRGB(28, 28, 32),
 }
 
 return Config

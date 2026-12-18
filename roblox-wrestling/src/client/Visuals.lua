@@ -1,9 +1,11 @@
 --!nonstrict
--- Видимые борцы (только на клиенте).
+-- Видимые борцы и судья (только на клиенте).
 -- Для каждого борца (тег "Wrestler") строим блочное тело и каждый кадр считаем позу:
---   процедурная стойка (дыхание, наклон по движению, «пальпация» руками, захват шеи)
--- + процедурная работа ног (ступни ставятся и переступают, не скользят)
--- + клипы приёмов/связок с плавными переходами.
+--   * в стойке — процедурная стойка (дыхание, наклон по движению, руки в хендфайте,
+--     захваты) + процедурная работа ног + клипы приёмов;
+--   * в позициях (клинч, захват головы, партер, на спине) — позы из Stances,
+--     смешанные по тому, кто побеждает в позиции (m), качанию корпуса и удержаниям;
+--   * переходы — связки (тейкдауны) или «полёт» (бросок/возврат на ковёр) с ударом о ковёр.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -17,11 +19,16 @@ local Rig = require(Shared:WaitForChild("Rig"))
 local Pose = require(Shared:WaitForChild("Pose"))
 local Anims = require(Shared:WaitForChild("Anims"))
 local Animator = require(Shared:WaitForChild("Animator"))
+local Stances = require(Shared:WaitForChild("Stances"))
+local Context = require(Shared:WaitForChild("Context"))
 local Net = require(Shared:WaitForChild("Net"))
+
+local Referee = require(script.Parent:WaitForChild("Referee"))
 
 local V = Vector3.new
 local STANCE = Pose.Stance()
 local HEAD_PARTS = { "Head", "EarL", "EarR", "Strap", "ChinStrap", "EyeL", "EyeR", "Hair" }
+local POSITIONAL = { Leg = true, Front = true, Mat = true, Exposure = true, Over = true }
 
 local Visuals = {}
 Visuals.__index = Visuals
@@ -37,6 +44,8 @@ local SOUNDS = {
 function Visuals.new()
 	local self = setmetatable({}, Visuals)
 	self.ws = {}
+	self.vs = {} -- визуальное состояние ковра: matchId -> { state, o, d, sub, kind, anchor }
+	self.folders = {}
 	self.folder = Instance.new("Folder")
 	self.folder.Name = "WrestleVisuals"
 	self.folder.Parent = workspace
@@ -49,6 +58,7 @@ function Visuals.new()
 		s.Parent = SoundService
 		self.sounds[k] = s
 	end
+	self.referee = Referee.new(self)
 	for _, m in ipairs(CollectionService:GetTagged("Wrestler")) do
 		self:Add(m)
 	end
@@ -67,6 +77,29 @@ function Visuals:Play(name, pitch)
 		s.PlaybackSpeed = pitch or (0.95 + math.random() * 0.1)
 		SoundService:PlayLocalSound(s)
 	end
+end
+
+function Visuals:Folder(id)
+	if not id then
+		return nil
+	end
+	local f = self.folders[id]
+	if f and f.Parent then
+		return f
+	end
+	local matches = ReplicatedStorage:FindFirstChild("Matches")
+	f = matches and matches:FindFirstChild("Mat" .. id)
+	self.folders[id] = f
+	return f
+end
+
+function Visuals:VS(id)
+	local v = self.vs[id]
+	if not v then
+		v = { state = "Neutral" }
+		self.vs[id] = v
+	end
+	return v
 end
 
 local function palette(model)
@@ -109,8 +142,8 @@ function Visuals:Add(model)
 		phase = math.random() * 10,
 		isLocal = (model == self.player.Character),
 		controlled = false,
-		cfs = {},
-		stepSide = "L",
+		m = 0.5,
+		glow = false,
 	}
 	self.ws[model] = e
 	local function recolor()
@@ -134,7 +167,9 @@ function Visuals:Add(model)
 			end
 			p.Color = pal[slot] or p.Color
 		end
+		e.skin = pal.Skin
 	end
+	recolor()
 	model:GetAttributeChangedSignal("Corner"):Connect(recolor)
 	model:GetAttributeChangedSignal("Skin"):Connect(recolor)
 	model.AncestryChanged:Connect(function()
@@ -177,6 +212,42 @@ function Visuals:SetFirstPerson(model, on)
 	end
 end
 
+-- Состояние позиции, в которой сейчас борец (для камеры и HUD)
+function Visuals:StateOf(model)
+	local id = model and model:GetAttribute("MatchId")
+	local v = id and self.vs[id]
+	if not v then
+		return "Neutral", nil
+	end
+	local role = nil
+	if v.o == model then
+		role = "o"
+	elseif v.d == model then
+		role = "d"
+	end
+	return v.state, role, v
+end
+
+------------------------------------------------------------------------------------------
+-- Подсветка рук (тянется к шее / держит захват) — чтобы хендфайт было видно
+------------------------------------------------------------------------------------------
+function Visuals:SetGlow(e, color)
+	if e.glow == color then
+		return
+	end
+	e.glow = color
+	for _, n in ipairs({ "HandL", "HandR" }) do
+		local p = e.parts[n]
+		if color then
+			p.Material = Enum.Material.Neon
+			p.Color = color
+		else
+			p.Material = Enum.Material.SmoothPlastic
+			p.Color = e.skin or p.Color
+		end
+	end
+end
+
 ------------------------------------------------------------------------------------------
 -- События
 ------------------------------------------------------------------------------------------
@@ -201,7 +272,7 @@ function Visuals:CancelLocal(model)
 	end
 end
 
-function Visuals:Telegraph(e)
+function Visuals:Telegraph(e, color)
 	if not Config.ShowTelegraph then
 		return
 	end
@@ -216,7 +287,7 @@ function Visuals:Telegraph(e)
 	ring.CanQuery = false
 	ring.CanTouch = false
 	ring.Material = Enum.Material.Neon
-	ring.Color = Color3.fromRGB(255, 210, 60)
+	ring.Color = color or Color3.fromRGB(255, 210, 60)
 	ring.Transparency = 0.25
 	ring.Size = V(0.05, 2.5, 2.5)
 	local g = e.anim.rootCF or CFrame.new(e.root.Position - V(0, Config.Character.GroundOffset, 0))
@@ -234,9 +305,61 @@ function Visuals:Telegraph(e)
 	end)
 end
 
+function Visuals:Dust(pos)
+	local ring = Instance.new("Part")
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.Material = Enum.Material.SmoothPlastic
+	ring.Color = Color3.fromRGB(240, 235, 225)
+	ring.Transparency = 0.35
+	ring.Size = V(0.05, 1.5, 1.5)
+	ring.CFrame = CFrame.new(V(pos.X, pos.Y + 0.06, pos.Z)) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = self.folder
+	TweenService:Create(ring, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = V(0.05, 7, 7),
+		Transparency = 1,
+	}):Play()
+	task.delay(0.5, function()
+		ring:Destroy()
+	end)
+end
+
+-- «Полёт»: тело летит по дуге и приземляется (бросок, возврат на ковёр)
+function Visuals:StartFlight(model, dur, h, now)
+	local e = self.ws[model]
+	if not e then
+		return
+	end
+	e.flight = { t0 = now, dur = dur or 0.55, h = h or 1.2, start = e.anim.parts.Pelvis }
+	task.delay(dur or 0.55, function()
+		self:Play("Slam", 0.75)
+		self.lastSlam = Net.Now()
+		local p = e.anim.parts.Pelvis
+		if p then
+			self:Dust(V(p.Position.X, (e.anim.rootCF and e.anim.rootCF.Position.Y or p.Position.Y - 0.6), p.Position.Z))
+		end
+	end)
+end
+
+local function blendEntry(e, now, blend)
+	if not e then
+		return
+	end
+	e.pred = nil
+	if e.anim.track then
+		e.anim:Stop(now, blend)
+	else
+		e.anim:Blend(now, blend)
+	end
+end
+
 function Visuals:OnEvent(ev)
 	local now = Net.Now()
-	if ev.type == "Act" then
+	local t = ev.type
+	if t == "Act" then
 		local e = self.ws[ev.w]
 		if not e then
 			return
@@ -255,44 +378,84 @@ function Visuals:OnEvent(ev)
 			if not e.isLocal then
 				self:Telegraph(e)
 			end
+		elseif ev.a == "Fake" then
+			self:Play("Swoosh", 1.35)
 		elseif ev.a == "Sprawl" or ev.a == "Snap" then
 			self:Play("Swoosh", 1.2)
 		elseif ev.a == "Parry" or ev.a == "Clear" then
 			self:Play("Slap")
 		end
-	elseif ev.type == "Seq" then
-		local s = Anims.Seq[ev.name]
-		local ea, ed = self.ws[ev.a], self.ws[ev.d]
-		if s and ea then
-			ea.pred = nil
-			ea.anim:Play(ev.name, s.A, ev.t0, 1, ev.anchor, now, 0.1)
+	elseif t == "Pos" then
+		local v = self:VS(ev.m)
+		if ev.state == "Stopped" and not ev.ready then
+			v.stopped = true
+			return
 		end
-		if s and ed then
-			ed.pred = nil
-			ed.anim:Play(ev.name, s.D, ev.t0, 1, ev.anchor, now, 0.1)
-		end
-		if string.sub(ev.name, 1, 3) == "TD_" or ev.name == "GoBehind" then
-			local delay = (ev.name == "GoBehind") and 0.35 or 0.7
-			task.delay(math.max(0, ev.t0 + delay - now), function()
+		v.stopped = false
+		v.state = ev.state
+		v.o, v.d = ev.o, ev.d
+		v.sub, v.kind, v.anchor = ev.sub, ev.kind, ev.anchor
+		local tr = ev.trans or {}
+		local eo, ed = self.ws[ev.o], self.ws[ev.d]
+		if tr.seq and Anims.Seq[tr.seq] then
+			local s = Anims.Seq[tr.seq]
+			local ea, edd = self.ws[tr.A], self.ws[tr.D]
+			if ea then
+				ea.pred = nil
+				ea.anim:Play(tr.seq, s.A, ev.t0, 1, ev.anchor, now, 0.12)
+			end
+			if edd then
+				edd.pred = nil
+				edd.anim:Play(tr.seq, s.D, ev.t0, 1, ev.anchor, now, 0.12)
+			end
+			local slamAt = (tr.seq == "GoBehind") and 0.35 or 0.75
+			task.delay(math.max(0, ev.t0 + slamAt - now), function()
 				self:Play("Slam", 0.8)
 				self.lastSlam = Net.Now()
 			end)
 		else
-			self:Play("Slam", 1.3)
-			self.lastSlam = now
-		end
-	elseif ev.type == "Neutral" then
-		for _, m in ipairs(ev.ws or {}) do
-			local e = self.ws[m]
-			if e then
-				e.pred = nil
-				e.anim:Stop(now, 0.2)
+			local blend = tr.blend or 0.25
+			blendEntry(eo, now, blend)
+			blendEntry(ed, now, blend)
+			if tr.flight then
+				self:StartFlight(tr.flight, tr.dur, tr.h, now)
+			end
+			if ev.state == "Front" then
+				self:Play("Slam", 1.3)
+				self.lastSlam = now
 			end
 		end
-	elseif ev.type == "Reject" then
+	elseif t == "Sub" then
+		local v = self:VS(ev.m)
+		v.sub = ev.sub
+		blendEntry(self.ws[v.o], now, 0.3)
+		blendEntry(self.ws[v.d], now, 0.3)
+		if ev.flight then
+			self:StartFlight(ev.flight, ev.dur, ev.h, now)
+		elseif ev.move == "Breakdown" or ev.move == "Chopped" then
+			self:Play("Slam", 1.15)
+			self.lastSlam = now
+		end
+	elseif t == "Neutral" then
+		local v = self:VS(ev.m)
+		v.state = "Neutral"
+		v.stopped = false
+		v.o, v.d = nil, nil
+		for _, m in ipairs(ev.ws or {}) do
+			blendEntry(self.ws[m], now, ev.ready and 0.05 or 0.35)
+		end
+	elseif t == "Mv" then
+		local e = self.ws[ev.w]
+		if e then
+			e.pulse = { t0 = now, ok = ev.ok }
+			self:Play(ev.ok and "Slap" or "Swoosh", ev.ok and 1 or 1.5)
+		end
+	elseif t == "Reject" then
 		self:CancelLocal(self.player.Character)
-	elseif ev.type == "Fx" and ev.kind == "score" then
+	elseif t == "Fx" and ev.kind == "score" then
 		self:Play("Score", 1)
+	elseif t == "Ref" then
+		self.referee:OnEvent(ev)
 	end
 end
 
@@ -307,53 +470,76 @@ local function groundCF(pos, look)
 	return CFrame.lookAt(pos, pos + f.Unit)
 end
 
--- Процедурная базовая поза
+local function AT(part, x, y, z, fb)
+	return { part = part, o = V(x, y, z), fb = fb }
+end
+
+-- Процедурная базовая поза в стойке
 function Visuals:BuildBase(e, rootCF, oppE, now)
+	local model = e.model
+	local hold = model:GetAttribute("Hold") or ""
+	if hold == "SprawlHold" then
+		return Pose.Copy(Anims.Poses.SprawlFull), true
+	elseif hold == "BlockHold" then
+		return Pose.Copy(Anims.Poses.DownblockFull), true
+	end
 	local b = Pose.Copy(STANCE)
 	local lv = rootCF:VectorToObjectSpace(e.vel)
 	local fwd, side = -lv.Z, lv.X
 	local speed = e.vel.Magnitude
-	b.hip = b.hip + V(0, -math.min(speed, 9) * 0.02, 0)
+	-- уставший — ниже и тяжелее дышит
+	local stam = (model:GetAttribute("Stamina") or 100) / 100
+	b.hip = b.hip + V(0, -math.min(speed, 9) * 0.02 - (1 - stam) * 0.12, 0)
 	b.hipRot = b.hipRot + V(math.clamp(fwd, -9, 9) * 0.9, 0, math.clamp(side, -9, 9) * 1.4)
-	b.chest = b.chest + V(math.sin(now * 2.2 + e.phase) * 1.6, 0, 0)
-	local model = e.model
-	local myTie = model:GetAttribute("Tie") == true
+	b.chest = b.chest + V(math.sin(now * (2.2 + (1 - stam) * 3) + e.phase) * (1.6 + (1 - stam) * 3), 0, 0)
+	local grip = model:GetAttribute("Grip") or ""
 	if oppE then
 		local d = (oppE.visPos - e.visPos)
 		local dist = V(d.X, 0, d.Z).Magnitude
 		if dist < 7.5 then
-			-- хендфайт: руки тянутся к середине, «пальпируют» руки соперника
 			local p = now * 3 + e.phase
 			local reachF = math.clamp(dist * 0.5 + 0.1, 1.35, 2.0)
 			b.handR = V(0.3 + math.sin(p * 1.3) * 0.08, 2.6 + math.sin(p * 2.1) * 0.09, reachF + math.sin(p * 1.7) * 0.13)
 			b.handL = V(-0.66 + math.sin(p * 1.1 + 1) * 0.08, 2.72 + math.sin(p * 1.9 + 2) * 0.09, reachF - 0.18 + math.sin(p * 1.5 + 3) * 0.13)
 		end
-		if myTie then
-			b.handR = { part = "Head", o = V(0.05, -0.45, 0.45), fb = V(0.3, 3.3, 2.4) }
+		if grip == "Collar" then
+			b.handR = AT("Head", 0.05, -0.45, 0.45, V(0.3, 3.3, 2.4))
 			b.elbowR = V(1, -0.3, -0.4)
 			b.chest = b.chest + V(4, -14, 0)
 			b.hip = b.hip + V(0, 0, 0.1)
+		elseif grip == "Wrist" then
+			-- контроль запястья: обе руки на его правом запястье, тянем вниз
+			b.handL = AT("LowerArmR", 0, -0.35, 0, V(-0.2, 2.2, 1.6))
+			b.handR = AT("LowerArmR", 0, -0.05, 0, V(0.2, 2.3, 1.6))
+			b.chest = b.chest + V(10, 8, 0)
+			b.hip = b.hip + V(0, -0.1, -0.1)
 		end
-		if oppE.model:GetAttribute("Tie") == true then
-			-- меня держат за шею: голова ниже, руки — на его предплечье
+		local og = oppE.model:GetAttribute("Grip") or ""
+		if og == "Collar" then
 			b.head = b.head + V(12, 0, 6)
 			b.chest = b.chest + V(6, 0, 0)
-			b.handL = { part = "LowerArmR", o = V(0, 0.1, 0), fb = V(-0.3, 2.8, 1.6) }
+			b.handL = AT("LowerArmR", 0, 0.1, 0, V(-0.3, 2.8, 1.6))
+		elseif og == "Wrist" then
+			-- мою правую руку держат: она тянется к нему и вниз
+			b.handR = AT("HandL", 0.0, 0.1, 0.0, V(0.3, 2.2, 1.8))
+			b.chest = b.chest + V(8, -10, 0)
 		end
 	end
-	return b
+	return b, false
 end
 
--- Процедурная работа ног: ступня стоит, пока не «отстанет», потом делает шаг-дугу
-function Visuals:StepFeet(e, rootCF, now, dt)
-	local speed = e.vel.Magnitude
-	local lead = e.vel * 0.12
+-- Процедурная работа ног: ступня стоит, пока не «отстанет», потом делает шаг-дугу.
+function Visuals:StepFeetGeneric(e, rootCF, now, dt, locL, locR)
+	local vel = e.vel3 or e.vel or Vector3.zero
+	local speed = vel.Magnitude
+	local lead = vel * 0.12
 	local ground = rootCF.Position.Y
 	local out = {}
 	local errs = {}
+	local locs = { L = locL or STANCE.footL, R = locR or STANCE.footR }
 	for _, side in ipairs({ "L", "R" }) do
 		local f = e.feet[side]
-		local loc = side == "L" and STANCE.footL or STANCE.footR
+		local loc = locs[side]
 		local desired = rootCF * V(loc.X, 0, -loc.Z) + lead
 		desired = V(desired.X, ground + loc.Y, desired.Z)
 		f.desired = desired
@@ -369,17 +555,15 @@ function Visuals:StepFeet(e, rootCF, now, dt)
 					self:Play("Step", 0.9 + math.random() * 0.3)
 				end
 			else
-				f.to = V(desired.X, ground + loc.Y, desired.Z)
+				f.to = desired
 			end
 		end
 		errs[side] = (V(f.pos.X, 0, f.pos.Z) - V(desired.X, 0, desired.Z)).Magnitude
 	end
-	-- какую ступню переставить
 	local L, R = e.feet.L, e.feet.R
-	local thresh = 0.42
 	if not L.stepping and not R.stepping then
 		local side = (errs.L > errs.R) and "L" or "R"
-		if errs[side] > thresh then
+		if errs[side] > 0.42 then
 			local f = e.feet[side]
 			f.stepping = true
 			f.from = f.pos
@@ -388,7 +572,6 @@ function Visuals:StepFeet(e, rootCF, now, dt)
 			f.dur = math.clamp(0.2 - speed * 0.009, 0.11, 0.2)
 		end
 	elseif (errs.L > 1.3 and not L.stepping) or (errs.R > 1.3 and not R.stepping) then
-		-- сильно отстала — шагаем обеими
 		for _, side in ipairs({ "L", "R" }) do
 			local f = e.feet[side]
 			if not f.stepping and errs[side] > 1.3 then
@@ -405,13 +588,41 @@ function Visuals:StepFeet(e, rootCF, now, dt)
 		if f.stepping then
 			local a = math.clamp((now - f.t0) / f.dur, 0, 1)
 			local s = a * a * (3 - 2 * a)
-			local p = f.from:Lerp(f.to, s)
-			out[side] = p + V(0, math.sin(a * math.pi) * 0.28, 0)
+			out[side] = f.from:Lerp(f.to, s) + V(0, math.sin(a * math.pi) * 0.28, 0)
 		else
-			out[side] = V(f.pos.X, ground + (side == "L" and STANCE.footL.Y or STANCE.footR.Y), f.pos.Z)
+			out[side] = V(f.pos.X, ground + locs[side].Y, f.pos.Z)
 		end
 	end
 	return out
+end
+
+function Visuals:StepFeet(e, rootCF, now, dt)
+	return self:StepFeetGeneric(e, rootCF, now, dt, STANCE.footL, STANCE.footR)
+end
+
+-- Применить «полёт»: всё тело — жёстко по дуге от точки отрыва к месту приземления
+local function applyFlight(e, now)
+	local fl = e.flight
+	local parts = e.anim.parts
+	local endP = parts.Pelvis
+	if not fl or not endP or not fl.start then
+		e.flight = nil
+		return
+	end
+	local a = (now - fl.t0) / fl.dur
+	if a >= 1 then
+		e.flight = nil
+		return
+	end
+	a = math.clamp(a, 0, 1)
+	local s = a * a * (3 - 2 * a)
+	local p = fl.start:Lerp(endP, s) + V(0, fl.h * math.sin(a * math.pi), 0)
+	local xf = p * endP:Inverse()
+	for k, cf in pairs(parts) do
+		if typeof(cf) == "CFrame" then
+			parts[k] = xf * cf
+		end
+	end
 end
 
 function Visuals:Update(dt)
@@ -425,8 +636,8 @@ function Visuals:Update(dt)
 			table.insert(entries, e)
 		end
 	end
-	-- 1) корни, скорость, база
 	local myChar = self.player.Character
+	-- 1) корни, скорость, позиция
 	for _, e in ipairs(entries) do
 		e.isLocal = (e.model == myChar)
 		local rp = e.root.Position
@@ -434,35 +645,77 @@ function Visuals:Update(dt)
 		e.lastPos = rp
 		inst = V(inst.X, 0, inst.Z)
 		if inst.Magnitude > 40 then
-			inst = Vector3.zero -- телепорт
+			inst = Vector3.zero
 			e.visPos = rp
 		end
 		e.vel = e.vel:Lerp(inst, 1 - math.exp(-14 * dt))
-		if e.isLocal then
+		if e.isLocal and not e.root.Anchored then
 			e.visPos = rp
 		else
-			e.visPos = e.visPos:Lerp(rp, 1 - math.exp(-28 * dt))
+			e.visPos = e.visPos:Lerp(rp, 1 - math.exp(-20 * dt))
 			if (e.visPos - rp).Magnitude > 6 then
 				e.visPos = rp
 			end
 		end
 		e.physRoot = groundCF(e.visPos - V(0, G, 0), e.root.CFrame.LookVector)
 		e.oppModel = self:Opponent(e.model)
-		-- безопасность: «висящий» удерживаемый клип без ответа сервера
+		local id = e.model:GetAttribute("MatchId")
+		local f = self:Folder(id)
+		local v = id and self.vs[id]
+		local state = v and v.state or "Neutral"
+		e.info = nil
+		if v and POSITIONAL[state] then
+			local role = (v.o == e.model) and "o" or ((v.d == e.model) and "d" or nil)
+			if role then
+				local target = f and f:GetAttribute("Meter") or 0.5
+				e.m = e.m + (target - e.m) * (1 - math.exp(-10 * dt))
+				e.info = {
+					state = state,
+					role = role,
+					sub = v.sub,
+					kind = (f and f:GetAttribute("Kind") ~= "" and f:GetAttribute("Kind")) or v.kind,
+					m = e.m,
+					sway = f and Context.Sway(now, f:GetAttribute("Seed") or 0) or 0,
+					hold = e.model:GetAttribute("Hold") or "",
+				}
+			end
+		else
+			e.m = f and (f:GetAttribute("Meter") or 0.5) or 0.5
+		end
+		-- безопасность: «висящий» клип без ответа сервера
 		local tr = e.anim.track
 		if tr and not tr.anchor and tr.anim.hold and e.anim:TrackTime(now) > tr.anim.dur + 1.2 then
 			e.anim:Stop(now, 0.2)
 		end
+		-- связка закончилась, а следующая позиция ещё не пришла — держим последний кадр
+		if tr and tr.anchor and e.info and e.anim:TrackTime(now) > tr.anim.dur + 0.1 then
+			e.anim:Stop(now, 0.15)
+		end
+		-- подсветка рук: тянется к шее — жёлтым, держит захват — цветом своего угла
+		local glow = nil
+		if tr and (tr.name == "Reach" or tr.name == "Snap") and e.anim:TrackTime(now) < 0.3 then
+			glow = Color3.fromRGB(255, 220, 70)
+		elseif (e.model:GetAttribute("Grip") or "") ~= "" then
+			glow = (e.model:GetAttribute("Corner") == "A") and Config.Colors.AnkleA or Config.Colors.AnkleB
+		end
+		self:SetGlow(e, glow)
 	end
 	for _, e in ipairs(entries) do
 		local oppE = e.oppModel and self.ws[e.oppModel] or nil
 		e.oppE = oppE
-		e.base = self:BuildBase(e, e.physRoot, oppE, now)
-		-- кто сейчас управляет ногами
+		local holdPose = false
+		if not e.info then
+			e.base, holdPose = self:BuildBase(e, e.physRoot, oppE, now)
+			-- в удерживаемом спроуле клип спроула не нужен — поза держится сама
+			local tr = e.anim.track
+			if holdPose and tr and (tr.name == "Sprawl" or tr.name == "Downblock") and e.anim:TrackTime(now) > 0.12 then
+				e.anim:Stop(now, 0.1)
+			end
+		end
 		local tr = e.anim.track
-		local controlled = tr ~= nil and (tr.anchor ~= nil or tr.anim.keys.footL ~= nil or tr.anim.keys.footR ~= nil)
+		local controlled = (e.info ~= nil) or holdPose
+			or (tr ~= nil and (tr.anchor ~= nil or tr.anim.keys.footL ~= nil or tr.anim.keys.footR ~= nil))
 		if e.controlled and not controlled then
-			-- клип закончился: ставим ступни туда, где они реально стоят
 			local cf = e.anim.parts
 			for _, side in ipairs({ "L", "R" }) do
 				local a = cf["Ankle" .. side]
@@ -474,12 +727,14 @@ function Visuals:Update(dt)
 		end
 		e.controlled = controlled
 		if controlled then
-			local out = {}
-			for _, side in ipairs({ "L", "R" }) do
-				local f = e.feet[side]
-				out[side] = f.pos or (e.physRoot * V(0, 0.3, 0))
+			e.feetWorld = nil
+			if not e.info and not holdPose then
+				local out = {}
+				for _, side in ipairs({ "L", "R" }) do
+					out[side] = e.feet[side].pos or (e.physRoot * V(0, 0.3, 0))
+				end
+				e.feetWorld = out
 			end
-			e.feetWorld = out
 		else
 			e.feetWorld = self:StepFeet(e, e.physRoot, now, dt)
 		end
@@ -489,12 +744,23 @@ function Visuals:Update(dt)
 		for _, e in ipairs(entries) do
 			local oppParts = e.oppE and e.oppE.anim.parts or nil
 			local lookAt = oppParts and oppParts.Head and oppParts.Head.Position or nil
+			if e.info then
+				e.base = Stances.Get(e.info, e.physRoot, oppParts)
+				-- «рывок» при приёме в позиции
+				if e.pulse and now - e.pulse.t0 < 0.25 then
+					local k = math.sin((now - e.pulse.t0) / 0.25 * math.pi) * (e.pulse.ok and 10 or 5)
+					e.base.chest = (e.base.chest or V(0, 0, 0)) + V(k, 0, 0)
+				end
+			end
 			e.anim:Evaluate(now, e.physRoot, e.base, e.feetWorld, oppParts, lookAt)
 		end
 	end
 	-- 3) применяем
 	local parts, cfs = {}, {}
 	for _, e in ipairs(entries) do
+		if e.flight then
+			applyFlight(e, now)
+		end
 		local solved = e.anim.parts
 		for _, p in ipairs(e.list) do
 			local cf = solved[p.Name]
@@ -504,6 +770,7 @@ function Visuals:Update(dt)
 			end
 		end
 	end
+	self.referee:Update(dt, now, parts, cfs)
 	if #parts > 0 then
 		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
 	end

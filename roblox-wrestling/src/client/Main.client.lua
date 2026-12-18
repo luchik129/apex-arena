@@ -58,15 +58,17 @@ local function refreshMode()
 			controls:Enable()
 		end
 	end
-	hud.buttonHolder.Visible = w and game:GetService("UserInputService").TouchEnabled
 end
 
-input:OnAction(function(a)
-	controller:TryAction(a)
+-- кнопки-слоты: и нажатие, и отпускание (удержание продлевает действие)
+input:OnSlot(function(slot, down)
+	hud:SetHeld(slot, down)
+	controller:Slot(slot, down)
 end)
-hud:OnButton(function(a)
-	controller:TryAction(a)
+hud:OnSlot(function(slot, down)
+	controller:Slot(slot, down)
 end)
+hud:SetVisuals(visuals)
 
 local function toggleCam()
 	local mode = cameraRig:ToggleMode()
@@ -103,7 +105,7 @@ local function bindMatch(char)
 	end
 	hud:BindMatch(folder, char:GetAttribute("Corner"))
 	refreshMode()
-	visuals:SetFirstPerson(char, cameraRig.mode == "First")
+	cameraRig.headHidden = nil
 end
 
 local function onCharacter(char)
@@ -124,6 +126,7 @@ end
 RunService:BindToRenderStep("WrestleControl", Enum.RenderPriority.Input.Value + 1, function(dt)
 	refreshMode()
 	controller:Update(dt)
+	hud:Update(dt)
 end)
 RunService:BindToRenderStep("WrestleVisuals", Enum.RenderPriority.Camera.Value - 1, function(dt)
 	visuals:Update(dt)

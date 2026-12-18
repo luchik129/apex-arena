@@ -1,7 +1,17 @@
 --!nonstrict
--- Логика одной схватки на одном ковре (сервер — единственный судья).
--- Нейтральная стойка: хендфайт, проходы (single / double / high crotch), защиты (спрол / даунблок).
--- Исход прохода решается в момент контакта по окнам тайминга из Moves.lua.
+-- Одна схватка на одном ковре. Сервер — единственный судья.
+--
+-- Схватка — это машина состояний (позиций):
+--   Neutral  — стойка: хендфайт, проходы, финты, защиты (см. Neutral.lua)
+--   Leg      — клинч за ноги после прохода: дожим против «таз назад» (см. Positions.lua)
+--   Front    — захват головы (после спроула): заход за спину / голова вверх / повторный проход
+--   Mat      — партер: верхний/нижний (выходы, перевороты, удержание, колыбель...)
+--   Exposure — соперник на спине: ниар-фолл и туше
+--   Trans    — связка-переход (тейкдаун, бросок, переворот), ввод не принимается
+--   Stopped / Choice / Over — остановка судьёй, выбор позиции, конец схватки
+--
+-- Ввод от клиента: нажатие/отпускание одной из 6 кнопок-слотов (см. Context.lua)
+-- с отметкой времени сервера (компенсация пинга).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
@@ -10,9 +20,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Moves = require(Shared:WaitForChild("Moves"))
 local Net = require(Shared:WaitForChild("Net"))
+local Context = require(Shared:WaitForChild("Context"))
 
 local CharacterFactory = require(script.Parent.CharacterFactory)
 local BotAI = require(script.Parent.BotAI)
+local Neutral = require(script.Parent.Neutral)
+local Positions = require(script.Parent.Positions)
 
 local EventRemote = Net.Get("Event")
 
@@ -22,11 +35,15 @@ Match.__index = Match
 local function now()
 	return workspace:GetServerTimeNow()
 end
+Match.Now = now
 
 local function flatDist(a, b)
 	local d = a.Position - b.Position
 	return Vector3.new(d.X, 0, d.Z).Magnitude
 end
+Match.FlatDist = flatDist
+
+local ACTIVE_STATES = { Neutral = true, Leg = true, Front = true, Mat = true, Exposure = true, Trans = true }
 
 function Match.new(id, centerCF)
 	local self = setmetatable({}, Match)
@@ -35,11 +52,16 @@ function Match.new(id, centerCF)
 	self.slots = { A = nil, B = nil }
 	self.adv = 0 -- преимущество в руках с точки зрения угла A (-100..100)
 	self.score = { A = 0, B = 0 }
-	self.seq = nil
 	self.timers = {}
-	self.resetting = false
 	self.botLevel = 2
 	self.pubT = 0
+	self.state = "Stopped"
+	self.st = {}
+	self.epoch = 0
+	self.period = 1
+	self.clockLeft = Config.Rules.PeriodLength
+	self.running = false
+	self.overtime = false
 
 	local root = ReplicatedStorage:FindFirstChild("Matches")
 	if not root then
@@ -50,6 +72,7 @@ function Match.new(id, centerCF)
 	local f = Instance.new("Folder")
 	f.Name = "Mat" .. id
 	f:SetAttribute("MatchId", id)
+	f:SetAttribute("Center", centerCF.Position)
 	f.Parent = root
 	self.folder = f
 	self:Publish(true)
@@ -113,10 +136,19 @@ function Match:AddWrestler(model, player, isBot)
 		action = nil,
 		actionT0 = 0,
 		actionId = 0,
-		tie = false,
+		grip = nil,
 		snappedUntil = 0,
 		shot = nil,
 		defense = nil,
+		stamina = Config.Stamina.Max,
+		spam = 0,
+		lastSpend = -10,
+		held = {},
+		trigDone = {},
+		lastAttempt = now(),
+		stalls = 0,
+		cd = 0,
+		holdName = nil,
 	}
 	self.slots[corner] = w
 	model:SetAttribute("Wrestler", true)
@@ -125,15 +157,15 @@ function Match:AddWrestler(model, player, isBot)
 	model:SetAttribute("DisplayName", w.name)
 	model:SetAttribute("Skin", isBot and 3 or ((player.UserId % 4) + 1))
 	model:SetAttribute("Tie", false)
+	model:SetAttribute("Grip", "")
+	model:SetAttribute("Hold", "")
+	model:SetAttribute("Stamina", w.stamina)
 	CollectionService:AddTag(model, "Wrestler")
 	if isBot then
 		w.bot = BotAI.new(w, self)
 	end
 	self:LinkOpponents()
-	self.score = { A = 0, B = 0 }
-	self.adv = 0
-	self:Publish(true)
-	self:Reset(nil, true)
+	self:NewMatch()
 	return w
 end
 
@@ -149,10 +181,15 @@ function Match:RemoveWrestler(w)
 	elseif w.model and w.model.Parent then
 		CollectionService:RemoveTag(w.model, "Wrestler")
 		w.model:SetAttribute("Wrestler", false)
+		if w.root and w.root.Parent then
+			w.root.Anchored = false
+		end
 	end
-	self.seq = nil
-	self.resetting = false
+	self.epoch = self.epoch + 1
 	self.timers = {}
+	self.state = "Stopped"
+	self.st = {}
+	self.running = false
 	self:LinkOpponents()
 	self.score = { A = 0, B = 0 }
 	self.adv = 0
@@ -185,7 +222,9 @@ function Match:SpawnBot()
 	end
 	local model = CharacterFactory.Make("SparringBot")
 	model.Parent = workspace
-	model.PrimaryPart:SetNetworkOwner(nil)
+	pcall(function()
+		model.PrimaryPart:SetNetworkOwner(nil)
+	end)
 	self:AddWrestler(model, nil, true)
 end
 
@@ -196,6 +235,10 @@ function Match:RemoveBot()
 	end
 end
 
+function Match:Both()
+	return self.slots.A, self.slots.B
+end
+
 ------------------------------------------------------------------------------------------
 -- Вспомогательное
 ------------------------------------------------------------------------------------------
@@ -204,12 +247,30 @@ function Match:Broadcast(payload)
 	EventRemote:FireAllClients(payload)
 end
 
+-- Всплывающая надпись + строка в ленте событий
 function Match:Fx(text, w, kind)
 	self:Broadcast({ type = "Fx", text = text, w = w and w.model or nil, kind = kind })
 end
 
-function Match:After(t, fn)
-	table.insert(self.timers, { time = t, fn = fn })
+-- Жест/свисток судьи
+function Match:Ref(g, w, extra)
+	local p = { type = "Ref", g = g, c = w and w.corner or nil, t0 = now() }
+	if extra then
+		for k, v in pairs(extra) do
+			p[k] = v
+		end
+	end
+	self:Broadcast(p)
+end
+
+-- Таймер, привязанный к «эпохе»: после остановки/рестарта старые таймеры не сработают
+function Match:After(t, fn, anyEpoch)
+	local ep = self.epoch
+	table.insert(self.timers, { time = t, fn = function()
+		if anyEpoch or ep == self.epoch then
+			fn()
+		end
+	end })
 end
 
 function Match:AdvFor(w)
@@ -221,10 +282,11 @@ function Match:AddAdv(w, amount)
 	self.adv = math.clamp(self.adv + s * amount, -100, 100)
 end
 
-function Match:SetTie(w, value)
-	w.tie = value
+function Match:SetGrip(w, grip)
+	w.grip = grip
 	if w.model then
-		w.model:SetAttribute("Tie", value)
+		w.model:SetAttribute("Grip", grip or "")
+		w.model:SetAttribute("Tie", grip == "Collar")
 	end
 end
 
@@ -235,32 +297,53 @@ function Match:SetAction(w, name, t0, busy, lockMove, speed)
 	w.busyUntil = t0 + busy
 	w.lockUntil = t0 + (lockMove or 0)
 	self:Broadcast({ type = "Act", w = w.model, a = name, t0 = t0, speed = speed or 1, id = w.actionId })
-	if w.bot == nil then
-		local o = self:Other(w)
-		if o and o.bot then
-			o.bot:OnOpponentAction(name, t0)
-		end
+	local o = self:Other(w)
+	if o and o.bot then
+		o.bot:OnOpponentAction(name, t0)
 	end
 	return w.actionId
 end
 
-function Match:Reject(w, a)
+function Match:Reject(w, slot, why)
 	if w.player then
-		EventRemote:FireClient(w.player, { type = "Reject", a = a, m = self.id })
+		EventRemote:FireClient(w.player, { type = "Reject", slot = slot, why = why, m = self.id })
 	end
 end
 
 function Match:Publish(force)
 	local t = now()
-	if not force and t - self.pubT < 0.1 then
+	if not force and t - self.pubT < 0.08 then
 		return
 	end
 	self.pubT = t
 	local f = self.folder
+	local st = self.st or {}
 	f:SetAttribute("ScoreA", self.score.A)
 	f:SetAttribute("ScoreB", self.score.B)
 	f:SetAttribute("Adv", math.floor(self.adv + 0.5))
 	f:SetAttribute("BotLevel", self.botLevel)
+	f:SetAttribute("State", self.state)
+	f:SetAttribute("O", st.o and st.o.corner or "")
+	f:SetAttribute("Sub", st.sub or "")
+	f:SetAttribute("Kind", st.kind or "")
+	f:SetAttribute("Meter", math.floor((st.m or 0.5) * 1000 + 0.5) / 1000)
+	f:SetAttribute("Seed", st.seed or 0)
+	f:SetAttribute("NfT0", st.nfT0 or 0)
+	f:SetAttribute("Period", self.period)
+	f:SetAttribute("Overtime", self.overtime)
+	f:SetAttribute("ClockLeft", math.max(0, self.clockLeft))
+	f:SetAttribute("Running", self.running)
+	f:SetAttribute("ClockStamp", t)
+	f:SetAttribute("Chooser", self.chooser and self.chooser.corner or "")
+	f:SetAttribute("StallA", self.slots.A and self.slots.A.stalls or 0)
+	f:SetAttribute("StallB", self.slots.B and self.slots.B.stalls or 0)
+	f:SetAttribute("Winner", self.winner or "")
+	f:SetAttribute("Result", self.result or "")
+	for _, w in pairs(self.slots) do
+		if w and w.model then
+			w.model:SetAttribute("Stamina", math.floor(w.stamina + 0.5))
+		end
+	end
 end
 
 function Match:Freeze(w, cf)
@@ -271,6 +354,22 @@ function Match:Freeze(w, cf)
 	if w.hum then
 		w.hum:Move(Vector3.zero)
 	end
+end
+
+-- Поставить борца на «точку пола» groundCF (корень = над полом)
+function Match:Place(w, groundCF)
+	self:Freeze(w, groundCF * CFrame.new(0, Config.Character.GroundOffset, 0))
+end
+
+function Match:Ground(w)
+	local p = w.root.Position
+	local lv = w.root.CFrame.LookVector
+	local f = Vector3.new(lv.X, 0, lv.Z)
+	if f.Magnitude < 1e-3 then
+		f = Vector3.new(0, 0, -1)
+	end
+	local g = Vector3.new(p.X, p.Y - Config.Character.GroundOffset, p.Z)
+	return CFrame.lookAt(g, g + f.Unit)
 end
 
 function Match:Release(w)
@@ -288,7 +387,7 @@ function Match:Release(w)
 	end)
 end
 
-function Match:ClearState(w)
+function Match:ClearNeutral(w)
 	w.shot = nil
 	w.defense = nil
 	w.reachPending = false
@@ -296,396 +395,535 @@ function Match:ClearState(w)
 	w.snappedUntil = 0
 	w.action = nil
 	w.actionId = w.actionId + 1
-	self:SetTie(w, false)
+	w.fakeOpening = 0
+	self:SetGrip(w, nil)
 end
 
 function Match:StartCF(corner)
-	local g = Config.Character.GroundOffset
 	local off = Config.Mat.StartLineOffset
-	local c = self.center.Position + Vector3.new(0, g, 0)
+	local c = self.center.Position
 	local mine = c + Vector3.new(0, 0, corner == "A" and off or -off)
 	local other = c + Vector3.new(0, 0, corner == "A" and -off or off)
 	return CFrame.lookAt(mine, other)
 end
 
--- Развести борцов на стартовые линии (после тейкдауна, выхода за ковёр и т.п.)
-function Match:Reset(text, instant)
-	if self.resetting and not instant then
-		return
+function Match:MatGround()
+	return CFrame.new(self.center.Position)
+end
+
+function Match:InBounds(pos, extra)
+	local limit = Config.Mat.CircleDiameter / 2 + Config.Mat.OutOfBoundsGrace + (extra or 0)
+	local p = pos - self.center.Position
+	return Vector3.new(p.X, 0, p.Z).Magnitude <= limit
+end
+
+------------------------------------------------------------------------------------------
+-- Выносливость
+------------------------------------------------------------------------------------------
+-- Множитель силы от выносливости (0.45 .. 1)
+function Match:Eff(w)
+	return 0.45 + 0.55 * math.clamp(w.stamina / Config.Stamina.Max, 0, 1)
+end
+
+-- Потратить на действие. defensive=true — защиту можно сделать и уставшим (но слабее).
+function Match:Spend(w, name, defensive)
+	local S = Config.Stamina
+	local base = S.Cost[name] or 5
+	local cost = base * (1 + S.SpamCostMult * w.spam)
+	if w.stamina < cost and not defensive then
+		self:Gassed(w)
+		return false
 	end
-	self.resetting = true
+	w.stamina = math.max(0, w.stamina - cost)
+	w.spam = w.spam + 1
+	w.lastSpend = now()
+	return true
+end
+
+-- «выдохся» — показываем не чаще раза в 2 секунды
+function Match:Gassed(w)
 	local t = now()
-	self:Broadcast({ type = "Reset", t0 = t, text = text })
-	local myEpoch = (self.resetEpoch or 0) + 1
-	self.resetEpoch = myEpoch
-	self:After(t + (instant and 0.05 or 0.45), function()
-		if self.resetEpoch ~= myEpoch then
-			return
-		end
-		self.seq = nil
-		local ws = {}
-		for corner, w in pairs(self.slots) do
-			if w then
-				self:ClearState(w)
-				w.busyUntil = now() + 0.3
-				w.lockUntil = now() + 0.3
-				self:Freeze(w, self:StartCF(corner))
-				table.insert(ws, w.model)
-			end
-		end
-		self:Broadcast({ type = "Neutral", ws = ws })
-		self:After(now() + 0.15, function()
-			for _, w in pairs(self.slots) do
-				if w then
-					self:Release(w)
-				end
-			end
-		end)
-		self:After(now() + 0.35, function()
-			if self.resetEpoch == myEpoch then
-				self.resetting = false
-			end
-		end)
-	end)
-end
-
-function Match:AddScore(w, pts)
-	self.score[w.corner] = self.score[w.corner] + pts
-	self:Publish(true)
-end
-
-------------------------------------------------------------------------------------------
--- Ввод
-------------------------------------------------------------------------------------------
-function Match:HandleInput(w, a, stamp)
-	local t0 = now()
-	local t = t0
-	if type(stamp) == "number" and stamp == stamp then
-		t = math.clamp(stamp, t0 - Config.Net.MaxLagComp, t0)
+	if t - (w.gassedFx or -10) > 2 then
+		w.gassedFx = t
+		self:Fx("GASSED", w, "tired")
 	end
-	if a == "BotLevel" then
-		if type(stamp) == "number" then
-			self.botLevel = math.clamp(math.floor(stamp), 1, 3)
+end
+
+function Match:Drain(w, amount)
+	w.stamina = math.max(0, w.stamina - amount)
+end
+
+------------------------------------------------------------------------------------------
+-- Ввод (нажатия и удержания слотов)
+------------------------------------------------------------------------------------------
+function Match:Stamp(stamp)
+	local t0 = now()
+	if type(stamp) == "number" and stamp == stamp then
+		return math.clamp(stamp, t0 - Config.Net.MaxLagComp, t0)
+	end
+	return t0
+end
+
+local VALID_SLOT = { A1 = true, A2 = true, A3 = true, H = true, D1 = true, D2 = true }
+
+function Match:HandleInput(w, kind, a, b)
+	if kind == "BotLevel" then
+		if type(a) == "number" then
+			self.botLevel = math.clamp(math.floor(a), 1, 3)
 			self:Publish(true)
 		end
 		return
+	elseif kind == "Choose" then
+		return self:Choose(w, a)
 	end
+	if not VALID_SLOT[a] then
+		return
+	end
+	local t = self:Stamp(b)
+	if kind == "P" then
+		self:Press(w, a, t)
+	elseif kind == "R" then
+		self:ReleaseSlot(w, a, t)
+	end
+end
+
+function Match:RoleOf(w)
+	local st = self.st
+	if st.o == w then
+		return "o"
+	elseif st.d == w then
+		return "d"
+	end
+	return nil
+end
+
+function Match:SlotEntry(w, slot)
+	local role = self:RoleOf(w)
+	local ctx = Context.Get(self.state, role, { sub = self.st.sub, kind = self.st.kind })
+	return ctx[slot]
+end
+
+function Match:Press(w, slot, t)
+	if w.held[slot] then
+		return
+	end
+	w.held[slot] = t
+	w.trigDone[slot] = nil
 	local opp = self:Other(w)
 	if not opp then
-		return self:Reject(w, a)
-	end
-	if self.seq then
-		if a == "Hand" then
-			self:TryGoBehind(w, t)
-		end
 		return
 	end
-	if self.resetting then
-		return self:Reject(w, a)
-	end
-	if t < w.busyUntil - Config.Net.BusyTolerance then
-		return self:Reject(w, a)
-	end
-	if Moves.Shots[a] then
-		self:StartShot(w, opp, a, t)
-	elseif a == "Sprawl" or a == "Downblock" then
-		self:StartDefense(w, a, t)
-	elseif a == "Hand" then
-		self:HandAction(w, opp, t)
-	else
-		self:Reject(w, a)
+	if self.state == "Neutral" then
+		self:NeutralPress(w, opp, slot, t)
+	elseif self.state == "Leg" or self.state == "Front" or self.state == "Mat" or self.state == "Exposure" then
+		local e = self:SlotEntry(w, slot)
+		if e and e.a and not e.trig then
+			self:BattleAction(w, e, t)
+		elseif not e then
+			self:Reject(w, slot)
+		end
 	end
 end
 
-------------------------------------------------------------------------------------------
--- Проходы и защиты
-------------------------------------------------------------------------------------------
-function Match:StartShot(w, opp, name, t)
-	local m = Moves.Shots[name]
-	local scale = 1 - Config.Hands.WindupBonusAtMax * math.max(0, self:AdvFor(w)) / 100
-	if name == "HighCrotch" and w.tie and m.tieWindupScale then
-		scale = scale * m.tieWindupScale
-	end
-	local windup = m.windup * scale
-	local contact = t + windup + m.shoot
-	local speed = (m.windup + m.shoot) / (windup + m.shoot)
-	self:SetTie(w, false)
-	w.defense = nil
-	w.reachPending = false
-	w.snapPending = false
-	local id = self:SetAction(w, name, t, windup + m.shoot + 2, windup + m.shoot + 2, speed)
-	w.shot = { name = name, t0 = t, windup = windup, contact = contact, id = id, def = m }
-	self:After(contact + Config.Net.ResolveGrace, function()
-		self:ResolveShot(w, id)
-	end)
-	if opp.bot then
-		opp.bot:OnOpponentShot(w.shot)
-	end
-end
-
-function Match:StartDefense(w, name, t)
-	local d = Moves.Actions[name]
-	self:SetTie(w, false)
-	w.defense = { name = name, t = t }
-	self:SetAction(w, name, t, d.busy, d.lockMove)
-end
-
-function Match:Whiff(w)
-	local d = Moves.Actions.Whiff
-	self:SetAction(w, "Whiff", now(), d.busy, d.lockMove)
-end
-
-function Match:ResolveShot(w, id)
-	if w.actionId ~= id or not w.shot then
+function Match:ReleaseSlot(w, slot, t)
+	if not w.held[slot] then
 		return
 	end
-	local shot = w.shot
-	w.shot = nil
-	local opp = self:Other(w)
-	if not opp or self.seq or self.resetting then
-		w.busyUntil = now()
-		w.lockUntil = now()
-		return
-	end
-	local m = shot.def
-	local dist = flatDist(w.root, opp.root)
-	if dist > m.reachOk then
-		self:Whiff(w)
-		self:AddAdv(opp, 10)
-		self:Fx("WHIFF", w, "miss")
-		return
-	end
-
-	local result, perfect, timing = nil, false, nil
-	local def = opp.defense
-	if def and m.defense[def.name] then
-		local win = m.defense[def.name]
-		local scale = 1 - Config.Hands.DefenseWindowPenaltyAtMax * math.max(0, self:AdvFor(w)) / 100
-		if shot.contact < opp.snappedUntil then
-			scale = scale * (1 - Config.Hands.SnappedDefensePenalty)
+	w.held[slot] = nil
+	w.trigDone[slot] = nil
+	if self.state == "Neutral" then
+		local opp = self:Other(w)
+		if opp then
+			self:NeutralRelease(w, opp, slot, t)
 		end
-		local early = win.late + (win.early - win.late) * scale
-		local delta = shot.contact - def.t
-		if delta >= win.late and delta <= early then
-			result = def.name
-			perfect = delta >= win.perfect[1] and delta <= win.perfect[2]
-		elseif delta > early and delta < early + 0.6 then
-			timing = "EARLY"
-		elseif delta < win.late and delta > -0.3 then
-			timing = "LATE"
-		end
-	end
-
-	if result == "Sprawl" then
-		self:AddAdv(opp, perfect and 30 or 18)
-		self:Fx(perfect and "PERFECT SPRAWL" or "SPRAWL", opp, "def")
-		self:StartSeq("Stuffed_Sprawl", w, opp)
-	elseif result == "Downblock" then
-		self:AddAdv(opp, perfect and 26 or 15)
-		self:Fx(perfect and "PERFECT DOWNBLOCK" or "DOWNBLOCK", opp, "def")
-		self:StartSeq("Stuffed_Block", w, opp)
-	else
-		if timing then
-			self:Fx(timing, opp, "timing")
-		end
-		opp.shot = nil
-		self:AddAdv(w, 25)
-		self:Fx(m.label, w, "shot")
-		self:StartSeq(m.finish, w, opp)
 	end
 end
 
-------------------------------------------------------------------------------------------
--- Хендфайт
-------------------------------------------------------------------------------------------
-function Match:HandAction(w, opp, t)
-	local H = Config.Hands
-	local A = Moves.Actions
-
-	-- 1) отбить чужой захват шеи (парирование)
-	if opp.action == "Reach" and opp.reachPending then
-		local rel = t - opp.actionT0
-		if rel >= H.ParryFrom and rel <= H.ParryTo then
-			opp.reachPending = false
-			self:SetAction(w, "Parry", t, A.Parry.busy, 0)
-			self:SetAction(opp, "Stunned", now(), A.Stunned.busy, A.Stunned.lockMove)
-			self:AddAdv(w, H.AdvParry)
-			self:Fx("PARRY", w, "hand")
-			return
+-- Какое удержание сейчас активно у борца (по зажатым слотам и текущей позиции)
+local HOLD_ORDER = { "D1", "A1", "A2", "A3", "D2", "H" }
+function Match:CurrentHold(w)
+	if self.state == "Neutral" then
+		if w.defense and w.held[w.defense.slot] then
+			return w.defense.name == "Sprawl" and "SprawlHold" or "BlockHold"
 		end
-	end
-
-	-- 2) сорвать снэп, пока соперник его готовит
-	if opp.action == "Snap" and opp.snapPending then
-		local rel = t - opp.actionT0
-		if rel <= H.SnapTime then
-			opp.snapPending = false
-			self:SetTie(opp, false)
-			self:SetAction(w, "Clear", t, A.Clear.busy, 0)
-			self:SetAction(opp, "Stunned", now(), A.Stunned.busy, A.Stunned.lockMove)
-			self:AddAdv(w, H.AdvClear + 6)
-			self:Fx("CLEARED", w, "hand")
-			return
+		if w.grip == "Wrist" and w.held.H then
+			return "Wrist"
 		end
+		if w.shot and w.held[w.shot.slot] then
+			return "Drive"
+		end
+		return nil
 	end
-
-	-- 3) держу шею — снэп вниз
-	if w.tie then
-		local id = self:SetAction(w, "Snap", t, A.Snap.busy, A.Snap.lockMove)
-		w.snapPending = true
-		self:After(t + H.SnapTime, function()
-			if w.actionId ~= id or not w.snapPending then
-				return
+	if not ACTIVE_STATES[self.state] or self.state == "Trans" then
+		return nil
+	end
+	for _, slot in ipairs(HOLD_ORDER) do
+		if w.held[slot] then
+			local e = self:SlotEntry(w, slot)
+			if e and e.hold then
+				return e.hold
 			end
-			w.snapPending = false
-			if self.seq or self.resetting or not w.tie then
-				return
-			end
-			local o = self:Other(w)
-			if not o or o.shot then
-				return
-			end
-			o.snappedUntil = now() + H.SnappedTime
-			o.defense = nil
-			self:SetTie(o, false)
-			self:SetAction(o, "Snapped", now(), A.Snapped.busy, A.Snapped.lockMove)
-			self:AddAdv(w, H.AdvSnap)
-			self:Fx("SNAP DOWN", w, "hand")
+		end
+	end
+	return nil
+end
+
+------------------------------------------------------------------------------------------
+-- Очки, остановки, периоды
+------------------------------------------------------------------------------------------
+local WHAT = { TD = "TAKEDOWN", E = "ESCAPE", R = "REVERSAL", NF = "NEAR FALL", P = "PENALTY" }
+
+function Match:Award(w, pts, what)
+	if pts <= 0 then
+		return
+	end
+	self.score[w.corner] = self.score[w.corner] + pts
+	self:Fx((WHAT[what] or what) .. " +" .. pts, w, "score")
+	self:Ref("Points", w, { pts = pts, what = what })
+	self:Publish(true)
+	-- овертайм: первое очко побеждает
+	if self.overtime and self.score[w.corner] > self.score[self:Other(w).corner] then
+		self:After(now() + 1.2, function()
+			self:EndMatch(w, "SUDDEN VICTORY")
 		end)
 		return
 	end
-
-	-- 4) меня держат за шею — снять захват
-	if opp.tie then
-		self:SetTie(opp, false)
-		self:SetAction(w, "Clear", t, A.Clear.busy, 0)
-		self:AddAdv(w, H.AdvClear)
-		return
-	end
-
-	-- 5) захват шеи (collar tie)
-	local id = self:SetAction(w, "Reach", t, A.Reach.busy, 0)
-	w.reachPending = true
-	self:After(t + H.ReachTime, function()
-		if w.actionId ~= id or not w.reachPending then
-			return
-		end
-		w.reachPending = false
-		if self.seq or self.resetting then
-			return
-		end
-		local o = self:Other(w)
-		if not o or o.shot then
-			return
-		end
-		if flatDist(w.root, o.root) <= H.TieRange + 0.4 then
-			self:SetTie(w, true)
-			self:AddAdv(w, H.AdvReach)
-			self:Fx("COLLAR TIE", w, "hand")
-		end
-	end)
-end
-
-------------------------------------------------------------------------------------------
--- Парные связки
-------------------------------------------------------------------------------------------
-function Match:StartSeq(name, A, D)
-	local s = Moves.Sequences[name]
-	local t = now()
-	local g = Config.Character.GroundOffset
-	local aPos, dPos = A.root.Position, D.root.Position
-	local ground = Vector3.new(aPos.X, aPos.Y - g, aPos.Z)
-	local dir = Vector3.new(dPos.X - aPos.X, 0, dPos.Z - aPos.Z)
-	if dir.Magnitude < 0.05 then
-		local lv = A.root.CFrame.LookVector
-		dir = Vector3.new(lv.X, 0, lv.Z)
-	end
-	dir = dir.Unit
-	local anchor = CFrame.lookAt(ground, ground + dir)
-	for _, w in ipairs({ A, D }) do
-		w.shot = nil
-		w.defense = nil
-		w.reachPending = false
-		w.snapPending = false
-		self:SetTie(w, false)
-		w.action = name
-		w.actionId = w.actionId + 1
-		w.busyUntil = t + s.dur + 30
-		w.lockUntil = t + s.dur + 30
-	end
-	self:Freeze(A, anchor * CFrame.new(0, g, 0))
-	self:Freeze(D, anchor * CFrame.new(0, g, -s.dDist) * CFrame.Angles(0, math.pi, 0))
-	local seq = { name = name, A = A, D = D, t0 = t, anchor = anchor, def = s }
-	self.seq = seq
-	self:Broadcast({ type = "Seq", name = name, a = A.model, d = D.model, t0 = t, anchor = anchor })
-	self:After(t + s.dur, function()
-		self:EndSeq(seq)
-	end)
-	if A.bot then
-		A.bot:OnSeq(seq, "A")
-	end
-	if D.bot then
-		D.bot:OnSeq(seq, "D")
-	end
-end
-
-function Match:TryGoBehind(w, t)
-	local seq = self.seq
-	if not seq or seq.goBehindUsed or w ~= seq.D then
-		return
-	end
-	local gb = seq.def.goBehind
-	if not gb then
-		return
-	end
-	local rel = t - seq.t0
-	if rel >= gb[1] and rel <= gb[2] then
-		seq.goBehindUsed = true
-		self:Fx("GO BEHIND", w, "shot")
-		self:StartSeq("GoBehind", seq.A, seq.D)
-	end
-end
-
-function Match:EndSeq(seq)
-	if self.seq ~= seq then
-		return
-	end
-	local s = seq.def
-	local g = Config.Character.GroundOffset
-	local function place(w, fo)
-		local cf = seq.anchor * CFrame.new(fo[1], g, -fo[2]) * CFrame.Angles(0, math.rad(fo[3]), 0)
-		w.root.CFrame = cf
-	end
-	place(seq.A, s.final.A)
-	place(seq.D, s.final.D)
-	if s.scorer then
-		local scorer = (s.scorer == "A") and seq.A or seq.D
-		self:AddScore(scorer, Config.Scoring.Takedown)
-		self:Fx("TAKEDOWN +" .. Config.Scoring.Takedown, scorer, "score")
-		self:After(now() + Config.Scoring.ResetDelay, function()
-			if self.seq == seq then
-				self:Reset()
-			end
+	-- техническое преимущество (если не идёт отсчёт ниар-фолла)
+	local o = self:Other(w)
+	if o and self.score[w.corner] - self.score[o.corner] >= Config.Scoring.TechFall and not self.st.nfT0 then
+		self:After(now() + 1.2, function()
+			self:EndMatch(w, "TECH FALL")
 		end)
-	else
-		self.seq = nil
-		local t = now()
-		for _, w in ipairs({ seq.A, seq.D }) do
-			w.action = nil
-			w.busyUntil = t
-			w.lockUntil = t
+	end
+end
+
+function Match:SetHoldAttr(w, name)
+	if w.holdName ~= name then
+		w.holdName = name
+		if w.model then
+			w.model:SetAttribute("Hold", name or "")
+		end
+	end
+end
+
+-- Переключить позицию. st — таблица позиции. Рассылает клиентам событие Pos.
+function Match:SetState(name, st, trans)
+	self.state = name
+	st = st or {}
+	st.t0 = st.t0 or now()
+	st.seed = st.seed or (math.random() * 6.28)
+	self.st = st
+	self:Broadcast({
+		type = "Pos",
+		state = name,
+		o = st.o and st.o.model or nil,
+		d = st.d and st.d.model or nil,
+		sub = st.sub,
+		kind = st.kind,
+		anchor = st.anchor,
+		t0 = st.t0,
+		trans = trans,
+	})
+	for _, w in pairs(self.slots) do
+		if w and w.bot then
+			w.bot:OnState(name, st)
+		end
+	end
+	self:Publish(true)
+end
+
+-- Остановить схватку (свисток), потом выполнить next
+function Match:Stop(gesture, text, delay, nextFn)
+	self.epoch = self.epoch + 1
+	self.running = false
+	local prevState = self.state
+	self:FinishNearFall()
+	self.state = "Stopped"
+	self.st = { prev = prevState }
+	self:Ref(gesture or "Stop", nil, { text = text })
+	if text then
+		self:Fx(text, nil, "info")
+	end
+	self:Broadcast({ type = "Pos", state = "Stopped", t0 = now() })
+	self:Publish(true)
+	for _, w in pairs(self.slots) do
+		if w then
+			self:SetHoldAttr(w, nil)
+			w.held = {}
+			if w.root and w.root.Parent then
+				self:Freeze(w, w.root.CFrame)
+			end
+		end
+	end
+	self:After(now() + (delay or Config.Scoring.ResetDelay), function()
+		if nextFn then
+			nextFn()
+		end
+	end)
+end
+
+-- Рестарт в нейтрали со стартовых линий
+function Match:StartNeutral()
+	local A, B = self:Both()
+	if not A or not B then
+		return
+	end
+	self.epoch = self.epoch + 1
+	self:Broadcast({ type = "Reset", t0 = now() })
+	self:After(now() + 0.4, function()
+		for corner, w in pairs(self.slots) do
+			if w then
+				self:ClearNeutral(w)
+				self:Place(w, self:StartCF(corner))
+				w.busyUntil = now() + 0.6
+				w.lockUntil = now() + 0.6
+				w.lastAttempt = now()
+			end
+		end
+		self.state = "Stopped"
+		self.st = { ready = "Neutral" }
+		self:Broadcast({ type = "Neutral", ws = { A.model, B.model }, ready = true })
+		self:Ref("Ready", nil)
+		self:Publish(true)
+		self:After(now() + 0.9, function()
+			self:Ref("Start", nil)
+			self:GoNeutral()
+		end)
+	end)
+end
+
+-- Сразу в нейтраль (без разведения) — после выхода, ухода из захвата головы и т.п.
+function Match:GoNeutral(placeA, placeB)
+	local A, B = self:Both()
+	if placeA then
+		self:Place(A, placeA)
+	end
+	if placeB then
+		self:Place(B, placeB)
+	end
+	for _, w in ipairs({ A, B }) do
+		self:ClearNeutral(w)
+		w.busyUntil = now() + 0.15
+		w.lockUntil = now() + 0.15
+		w.lastAttempt = now()
+		w.cd = 0
+	end
+	self:SetState("Neutral", {})
+	self.running = true
+	self:Broadcast({ type = "Neutral", ws = { A.model, B.model } })
+	self:After(now() + 0.12, function()
+		for _, w in ipairs({ A, B }) do
 			self:Release(w)
 		end
-		self:Broadcast({ type = "Neutral", ws = { seq.A.model, seq.D.model } })
+	end)
+end
+
+-- Рестарт в партере (позиция судьи): top — верхний
+function Match:StartRefPosition(top)
+	local bottom = self:Other(top)
+	self.epoch = self.epoch + 1
+	self:Broadcast({ type = "Reset", t0 = now() })
+	self:After(now() + 0.4, function()
+		for _, w in ipairs({ top, bottom }) do
+			self:ClearNeutral(w)
+		end
+		local anchor = CFrame.new(self.center.Position) * CFrame.Angles(0, (math.random() < 0.5) and 0 or math.pi, 0)
+		self:Place(bottom, anchor)
+		self:Place(top, anchor * CFrame.new(Moves.MatOffset[1], 0, -Moves.MatOffset[2]))
+		self.state = "Stopped"
+		self.st = { ready = "Mat", o = top, d = bottom, anchor = anchor, sub = "Base" }
+		self:Broadcast({ type = "Pos", state = "Mat", o = top.model, d = bottom.model, sub = "Base", anchor = anchor, t0 = now(), ready = true })
+		self:Ref("ReadyMat", top)
+		self:Publish(true)
+		self:After(now() + 1.1, function()
+			self:Ref("Start", nil)
+			self:StartMat(top, bottom, anchor, "Base", 0.5)
+			self.running = true
+		end)
+	end)
+end
+
+function Match:NewMatch()
+	self.epoch = self.epoch + 1
+	self.timers = {}
+	self.score = { A = 0, B = 0 }
+	self.adv = 0
+	self.period = 1
+	self.overtime = false
+	self.clockLeft = Config.Rules.PeriodLength
+	self.running = false
+	self.winner = nil
+	self.result = nil
+	self.chooser = nil
+	self.choiceP3 = nil
+	for _, w in pairs(self.slots) do
+		if w then
+			w.stamina = Config.Stamina.Max
+			w.stalls = 0
+			w.spam = 0
+		end
 	end
+	self:Publish(true)
+	if self.slots.A and self.slots.B then
+		self:StartNeutral()
+	end
+end
+
+function Match:PeriodOver()
+	if self.overtime then
+		-- после овертайма при ничьей — ещё один
+		if self.score.A == self.score.B then
+			self:Stop("Period", "END OF OVERTIME", 2.0, function()
+				self.clockLeft = Config.Rules.OvertimeLength
+				self:StartNeutral()
+			end)
+		end
+		return
+	end
+	if self.period >= Config.Rules.Periods then
+		if self.score.A ~= self.score.B then
+			local w = (self.score.A > self.score.B) and self.slots.A or self.slots.B
+			self:Stop("Period", "END OF MATCH", 1.6, function()
+				self:EndMatch(w, "DECISION")
+			end)
+		else
+			self:Stop("Period", "TIED — SUDDEN VICTORY", 2.0, function()
+				self.overtime = true
+				self.clockLeft = Config.Rules.OvertimeLength
+				self:StartNeutral()
+			end)
+		end
+		return
+	end
+	self:Stop("Period", "END OF PERIOD " .. self.period, 1.8, function()
+		self.period = self.period + 1
+		self.clockLeft = Config.Rules.PeriodLength
+		self:AskChoice()
+	end)
+end
+
+-- Выбор позиции во 2-м/3-м периоде: TOP / BOTTOM / NEUTRAL / DEFER
+function Match:AskChoice()
+	local A, B = self:Both()
+	local chooser
+	if self.period == 2 then
+		chooser = (math.random() < 0.5) and A or B
+		self.firstChooser = chooser
+	else
+		chooser = self.choiceP3 or self:Other(self.firstChooser or A)
+	end
+	self.chooser = chooser
+	self.epoch = self.epoch + 1
+	self.state = "Choice"
+	self.st = {}
+	self:Broadcast({ type = "Choice", c = chooser.model, canDefer = (self.period == 2 and not self.deferred), t0 = now() })
+	self:Fx((chooser.name or "?") .. " CHOOSES", chooser, "info")
+	self:Publish(true)
+	if chooser.bot then
+		chooser.bot:OnChoice(self.period == 2)
+	end
+	self:After(now() + Config.Rules.ChoiceTimeout, function()
+		if self.state == "Choice" and self.chooser == chooser then
+			self:Choose(chooser, "Bottom")
+		end
+	end)
+end
+
+function Match:Choose(w, opt)
+	if self.state ~= "Choice" or self.chooser ~= w then
+		return
+	end
+	local other = self:Other(w)
+	if opt == "Defer" and self.period == 2 and not self.deferred then
+		self.deferred = true
+		self.choiceP3 = w
+		self:Fx("DEFER", w, "info")
+		self.chooser = other
+		self:Broadcast({ type = "Choice", c = other.model, canDefer = false, t0 = now() })
+		self:Publish(true)
+		if other.bot then
+			other.bot:OnChoice(false)
+		end
+		local myEpoch = self.epoch
+		self:After(now() + Config.Rules.ChoiceTimeout, function()
+			if self.state == "Choice" and self.chooser == other and self.epoch == myEpoch then
+				self:Choose(other, "Bottom")
+			end
+		end)
+		return
+	end
+	if self.period == 2 and not self.deferred then
+		self.choiceP3 = other
+	end
+	self.chooser = nil
+	self:Fx(string.upper(opt), w, "info")
+	self:Broadcast({ type = "Choice", c = nil })
+	if opt == "Top" then
+		self:StartRefPosition(w)
+	elseif opt == "Bottom" then
+		self:StartRefPosition(other)
+	else
+		self:StartNeutral()
+	end
+end
+
+function Match:EndMatch(winner, how)
+	if self.state == "Over" then
+		return
+	end
+	self.epoch = self.epoch + 1
+	self.running = false
+	self:FinishNearFall(true)
+	self.state = "Over"
+	self.winner = winner.corner
+	self.result = how
+	self.st = { o = winner, d = self:Other(winner) }
+	self:Fx(string.upper(winner.name) .. " WINS · " .. how, winner, "win")
+	-- оба к центру, судья поднимает руку победителя
+	local c = CFrame.new(self.center.Position)
+	local A, B = self:Both()
+	self:Place(A, CFrame.lookAt(c.Position + Vector3.new(-1.6, 0, 0), c.Position + Vector3.new(-1.6, 0, -1)))
+	self:Place(B, CFrame.lookAt(c.Position + Vector3.new(1.6, 0, 0), c.Position + Vector3.new(1.6, 0, -1)))
+	for _, w in ipairs({ A, B }) do
+		self:ClearNeutral(w)
+		self:SetHoldAttr(w, nil)
+		w.held = {}
+	end
+	self:Broadcast({ type = "Pos", state = "Over", o = winner.model, d = self:Other(winner).model, t0 = now() })
+	self:Ref("Winner", winner, { how = how })
+	self:Publish(true)
+	self:After(now() + Config.Rules.NextMatchDelay, function()
+		self:NewMatch()
+	end)
+end
+
+function Match:StallCall(w)
+	w.stalls = w.stalls + 1
+	local n = w.stalls
+	local opp = self:Other(w)
+	self:Ref("Stall", w, { n = n })
+	if n >= 5 then
+		self:Fx("STALLING — DISQUALIFIED", w, "info")
+		self:After(now() + 1.5, function()
+			self:EndMatch(opp, "DQ (STALLING)")
+		end)
+		return
+	end
+	local pts = Config.Rules.StallPenalty[n] or 2
+	if pts == 0 then
+		self:Fx("STALLING — WARNING", w, "info")
+	else
+		self:Fx("STALLING", w, "info")
+		self:Award(opp, pts, "P")
+	end
+	self:Publish(true)
 end
 
 ------------------------------------------------------------------------------------------
 -- Кадр сервера
 ------------------------------------------------------------------------------------------
-function Match:Update(dt)
+function Match:RunTimers()
 	local t = now()
-	-- таймеры
 	local due = {}
 	local i = 1
 	while i <= #self.timers do
@@ -706,32 +944,66 @@ function Match:Update(dt)
 			warn("[Match] timer error:", err)
 		end
 	end
+end
 
-	local A, B = self.slots.A, self.slots.B
-	if A and B and not self.seq and not self.resetting then
-		local dist = flatDist(A.root, B.root)
-		for _, w in ipairs({ A, B }) do
-			if w.tie then
-				if dist > Config.Hands.TieBreakDistance then
-					self:SetTie(w, false)
-				else
-					self:AddAdv(w, Config.Hands.AdvTieHoldPerSec * dt)
+function Match:UpdateStamina(dt, t)
+	local S = Config.Stamina
+	for _, w in pairs(self.slots) do
+		if w then
+			w.spam = math.max(0, w.spam - S.SpamDecay * dt)
+			local hold = self:CurrentHold(w)
+			self:SetHoldAttr(w, hold)
+			if hold then
+				local d = (S.Hold[hold] or 5) * dt
+				w.stamina = math.max(0, w.stamina - d)
+				w.lastSpend = t
+				local opp = self:Other(w)
+				if opp and S.Pressure[hold] then
+					opp.stamina = math.max(0, opp.stamina - S.Pressure[hold] * dt)
+				end
+			elseif t - w.lastSpend > S.RegenDelay then
+				local busy = (self.state == "Neutral") and (w.shot or t < w.busyUntil)
+				if not busy then
+					local rate = (self.state == "Neutral" or self.state == "Stopped" or self.state == "Choice" or self.state == "Over") and S.Regen or S.RegenMat
+					-- снизу в партере, когда тебя «катают», силы не восстанавливаются
+					if self.state == "Mat" and self.st.d == w and self.st.o and self:CurrentHold(self.st.o) then
+						rate = 0
+					end
+					w.stamina = math.min(S.Max, w.stamina + rate * dt)
 				end
 			end
 		end
-		-- выход за круг -> развести в центр
-		local limit = Config.Mat.CircleDiameter / 2 + Config.Mat.OutOfBoundsGrace
-		for _, w in ipairs({ A, B }) do
-			local p = w.root.Position - self.center.Position
-			if Vector3.new(p.X, 0, p.Z).Magnitude > limit and not w.shot and not self:Other(w).shot then
-				self:Fx("OUT OF BOUNDS", nil, "info")
-				self:Reset("OUT OF BOUNDS")
-				break
-			end
+	end
+end
+
+function Match:Update(dt)
+	local t = now()
+	self:RunTimers()
+	local A, B = self:Both()
+	if not A or not B then
+		self:Publish(false)
+		return
+	end
+
+	-- часы
+	if self.running and ACTIVE_STATES[self.state] then
+		self.clockLeft = self.clockLeft - dt
+		if self.clockLeft <= 0 then
+			self.clockLeft = 0
+			self.running = false
+			self:PeriodOver()
 		end
 	end
 
-	-- затухание преимущества
+	self:UpdateStamina(dt, t)
+
+	if self.state == "Neutral" then
+		self:NeutralUpdate(dt, t)
+	elseif self.state == "Leg" or self.state == "Front" or self.state == "Mat" or self.state == "Exposure" then
+		self:BattleUpdate(dt, t)
+	end
+
+	-- затухание преимущества в руках
 	local decay = Config.Hands.AdvantageDecay * dt
 	if math.abs(self.adv) <= decay then
 		self.adv = 0
@@ -749,5 +1021,8 @@ function Match:Update(dt)
 	end
 	self:Publish(false)
 end
+
+Neutral.Install(Match)
+Positions.Install(Match)
 
 return Match
