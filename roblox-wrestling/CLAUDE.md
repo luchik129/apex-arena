@@ -14,6 +14,7 @@
 | `serve.project.json` | живая синхронизация **только кода** (`rojo serve serve.project.json`) | файл |
 | `tools/bake.py` + `tools/bake/*.lua` | генераторы начального мира и ригов (инструмент разработки, не игра) | — |
 | `tools/test.py` | офлайн-проверки без Studio | — |
+| `.mcp.json` | MCP-серверы Roblox Studio и Blender для Claude Code на Windows (см. `docs/TOOLING.md`) | файл |
 
 ## Жёсткие правила
 1. **Никакой генерации сцены в рантайме.** Статичная геометрия (пол, стены, трибуны, ковры, табло,
