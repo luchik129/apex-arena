@@ -1,28 +1,24 @@
 --!nonstrict
--- Управление «по флоу»: всего ТРИ кнопки, что они делают — решает ситуация.
+-- Управление «по флоу» — три кнопки под одну руку (без мыши):
 --
---   A (атака)  — главный приём сейчас: проход / дожим / выход снизу / ломка сверху.
---                 ТАП = рывок (сильнее в «окно»), ДЕРЖАТЬ = давить (драйв) там, где это есть.
---   D (держать) — защита и контроль: спрол / база / мост / наезд. Почти всегда держится.
---   H (руки)   — руки и второй приём: захват/отбив/снэп в стойке, тилт, sit-out, granby…
+--   S — ПРОБЕЛ «вниз / держать»: в стойке — проход (а если соперник уже проходит — спрол
+--        или даунблок); держи — дожим. В позициях — главное удержание (драйв, база, наезд, мост).
+--   A — Q «приём»: в стойке — финт; в позициях — главный рывок (дожать, выйти, сломать).
+--   H — E «руки»: захват / отбив / снэп / сорвать; в позициях — второй приём.
 --
--- Игра сама выбирает технику по ситуации:
---   * проход: держишь шею → high crotch, держишь запястье → single, идёшь вбок → single
---     (под углом), иначе → double;
---   * защита: под double/high crotch → спрол, под single → даунблок (вовремя нажми D);
---   * в позициях кнопки подписаны тем, что произойдёт.
+-- Руки складываются в проходы: что держишь руками — то и выйдет на ПРОБЕЛ:
+--   шея (collar) → high crotch, запястье → single, движение вбок → single под углом, иначе → double.
 --
--- Запись слота: { a = "Действие" (нажатие), l = "НАДПИСЬ", hold = "Удержание",
---                 tap = "НАДПИСЬ ТАПА" (если у кнопки есть и тап, и удержание), k = вид прохода }
--- У кнопки с тапом и удержанием в позициях действие срабатывает на КОРОТКИЙ тап (< TapMax),
--- а долгое нажатие — только удержание.
---
+-- Сервер: в позициях S — это слот D (удержание). Боты жмут те же слоты.
+-- Запись слота: { a = "Действие" (нажатие), l = "НАДПИСЬ", hold = "Удержание", k = вид прохода }
 -- Роли в позициях: o — атакующий/верхний (у кого контроль), d — защищающийся/нижний.
 
 local Context = {}
 
-Context.Slots = { "A", "D", "H" }
-Context.Keys = { A = "J", D = "Space", H = "E" }
+Context.Slots = { "S", "A", "H" }
+Context.Keys = { S = "SPACE", A = "Q", H = "E" }
+Context.PadKeys = { S = "A", A = "X", H = "Y" }
+Context.TouchNames = { S = "DOWN", A = "MOVE", H = "HANDS" }
 Context.TapMax = 0.22
 
 local SHORT = { SingleLeg = "SINGLE", DoubleLeg = "DOUBLE", HighCrotch = "HIGH C" }
@@ -84,7 +80,13 @@ function Context.Get(state, role, info)
 	info = info or {}
 	local s = {}
 	if state == "Neutral" then
-		s.A = { a = "Shoot", l = SHORT[info.shot or "DoubleLeg"], hold = "Drive" }
+		if info.oppShot then
+			local def = (info.oppShot == "SingleLeg") and "BLOCK!" or "SPRAWL!"
+			s.S = { a = "Level", l = def, hold = "DefHold", def = true }
+		else
+			s.S = { a = "Level", l = SHORT[info.shot or "DoubleLeg"], hold = "Drive" }
+		end
+		s.A = { a = "Feint", l = "FAKE" }
 		local hl = "TIE UP"
 		if info.oppSnapping then
 			hl = "CLEAR"
@@ -100,14 +102,10 @@ function Context.Get(state, role, info)
 			hl = "WRIST"
 		end
 		s.H = { a = "Hand", l = hl }
-		local dl = "SPRAWL"
-		if info.oppShot == "SingleLeg" then
-			dl = "BLOCK"
-		end
-		s.D = { a = "Defend", l = dl, hold = "DefHold" }
 	elseif state == "Leg" then
 		if role == "o" then
-			s.A = { hold = "Drive", l = "DRIVE", a = "Chain", tap = "FINISH", k = Context.ChainNext[info.kind or "DoubleLeg"] }
+			s.D = { hold = "Drive", l = "DRIVE" }
+			s.A = { a = "Chain", l = "FINISH", k = Context.ChainNext[info.kind or "DoubleLeg"] }
 		else
 			s.D = { hold = "HipsBack", l = "HIPS BACK" }
 			s.A = { a = "Whizzer", l = "WHIZZER" }
@@ -171,6 +169,14 @@ function Context.Get(state, role, info)
 		end
 	end
 	return s
+end
+
+-- Что показать на кнопке-слоте (в позициях кнопка S = серверный слот D)
+function Context.Button(ctx, slot)
+	if slot == "S" then
+		return ctx.S or ctx.D
+	end
+	return ctx[slot]
 end
 
 -- Шкала момента: что значат её концы именно сейчас (слева — твоя цель, справа — его)

@@ -10,6 +10,17 @@ local Context = require(Shared:WaitForChild("Context"))
 local BotAI = {}
 BotAI.__index = BotAI
 
+-- шаг обучения (если идёт): id из Tutorial.Steps
+local function tutId(match)
+	local tut = match.tut
+	if not tut then
+		return nil
+	end
+	local Tutorial = require(script.Parent.Tutorial)
+	local s = Tutorial.Steps[tut.step]
+	return s and s.id or "?"
+end
+
 -- react — задержка реакции; correct — выбирает правильную защиту; defendChance — вообще защищается;
 -- hold — насколько грамотно держит нужные удержания; timing — бьёт в «окно» качания;
 -- fake — доля финтов; drive — держит проход (дожим); aggro — как часто атакует в партере
@@ -77,6 +88,14 @@ end
 ------------------------------------------------------------------------------------------
 function BotAI:OnOpponentShot(shot)
 	local L = self:Level()
+	local tid = tutId(self.match)
+	if tid then
+		-- в обучении защищается только на шаге «финт» (чтобы «клюнуть»)
+		if tid == "fake" and shot.feint then
+			self:Tap(shot.t0 + 0.18, "D", 0.3)
+		end
+		return
+	end
 	local m = shot.def
 	if math.random() > L.defendChance then
 		return
@@ -101,6 +120,9 @@ end
 function BotAI:OnOpponentFake()
 	-- финт: отменяем запланированную защиту, если ещё не нажали (сильный бот не «покупается»)
 	local L = self:Level()
+	if tutId(self.match) then
+		return
+	end
 	if math.random() > L.bite then
 		local keep = {}
 		for _, p in ipairs(self.pending) do
@@ -115,6 +137,9 @@ end
 
 function BotAI:OnOpponentAction(name, t0)
 	local L = self:Level()
+	if tutId(self.match) then
+		return
+	end
 	local w = self.w
 	local H = Config.Hands
 	if name == "Reach" and math.random() < L.parry then
@@ -184,6 +209,11 @@ end
 -- Позиционная борьба: держим нужное, бьём в окна
 ------------------------------------------------------------------------------------------
 function BotAI:Battle(t)
+	if tutId(self.match) then
+		-- в обучении бот в позициях не сопротивляется
+		self:ReleaseAll(self.match.Now())
+		return
+	end
 	local m, w = self.match, self.w
 	local L = self:Level()
 	local st = m.st
@@ -426,12 +456,24 @@ function BotAI:Update(dt, t)
 			self.vel = self.vel - dir * (minSep - dist) * 10
 		end
 
+		local tid = tutId(match)
+		if tid then
+			-- обучение: стоит на месте, а на шаге «защита» медленно проходит
+			if tid == "move" or tid == "tie" or tid == "shoot" then
+				self.vel = Vector3.zero
+			end
+			if tid == "defend" and t >= w.busyUntil and not opp.shot and t >= self.nextShot then
+				if dist > 3 and dist < 6.5 then
+					self:Tap(t, "S", 0.08)
+					self.nextShot = t + Config.Tutorial.BotShotEvery
+				end
+			end
 		-- решения
-		if t >= w.busyUntil and not opp.shot and w.stamina > Config.Stamina.Gassed + 6 then
+		elseif t >= w.busyUntil and not opp.shot and w.stamina > Config.Stamina.Gassed + 6 then
 			local oppVulnerable = (opp.action == "Whiff" or opp.action == "Stunned" or opp.action == "Snapped"
 				or (opp.bitUntil or 0) > t) and t < opp.busyUntil - 0.15
 			local function shoot(s)
-				local slot = "A"
+				local slot = "S"
 				-- финт: тап, потом ещё раз та же кнопка во время смены уровня
 				if math.random() < L.fake then
 					self:Tap(t, slot, 0.05)

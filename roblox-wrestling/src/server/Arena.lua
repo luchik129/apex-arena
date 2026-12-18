@@ -145,7 +145,7 @@ end
 
 local function buildRoom(folder, width, depth, h)
 	-- стены: светлый крашеный блок + маты по низу
-	local wallColor = RGB(214, 208, 194)
+	local wallColor = RGB(172, 166, 154) -- приглушённый крашеный блок: светлые стены слепили
 	local wallMat = Enum.Material.Concrete
 	local walls = {
 		{ "WallN", V(width, h, 2), CFrame.new(0, h / 2, -depth / 2) },
@@ -230,7 +230,7 @@ local function buildLights(folder, width, depth, h)
 				Shape = Enum.PartType.Cylinder,
 				Size = V(0.1, 2.2, 2.2),
 				CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90)),
-				Color = RGB(255, 246, 228),
+				Color = RGB(196, 192, 182), -- не белое пятно над головой
 				Material = Enum.Material.SmoothPlastic,
 				CanCollide = false,
 				CastShadow = false,
@@ -238,9 +238,9 @@ local function buildLights(folder, width, depth, h)
 			})
 			local l = Instance.new("SpotLight")
 			l.Face = Enum.NormalId.Left -- у цилиндра «на боку» левая грань смотрит вниз
-			l.Brightness = 2.2
-			l.Range = 52
-			l.Angle = 110
+			l.Brightness = 0.85
+			l.Range = 46
+			l.Angle = 95
 			l.Shadows = (j == 0) -- тени только от ламп над коврами (дёшево для телефона)
 			l.Color = RGB(255, 241, 220)
 			l.Parent = diffuser
@@ -249,16 +249,16 @@ local function buildLights(folder, width, depth, h)
 end
 
 local function setupLighting()
-	-- естественный тёплый свет зала, мягкие тени, без пересвета и «сияния»
+	-- спокойный ровный свет зала: без bloom, без бликов, экспозиция чуть ниже нейтральной
 	Lighting.ClockTime = 13
-	Lighting.Brightness = 1
-	Lighting.Ambient = RGB(74, 72, 70)
-	Lighting.OutdoorAmbient = RGB(92, 90, 88)
-	Lighting.EnvironmentDiffuseScale = 0.55
-	Lighting.EnvironmentSpecularScale = 0.15
+	Lighting.Brightness = 0.6
+	Lighting.Ambient = RGB(64, 62, 60)
+	Lighting.OutdoorAmbient = RGB(72, 70, 68)
+	Lighting.EnvironmentDiffuseScale = 0.45
+	Lighting.EnvironmentSpecularScale = 0.05 -- винил ковра не бликует
 	Lighting.GlobalShadows = true
-	Lighting.ShadowSoftness = 0.35
-	Lighting.ExposureCompensation = 0.15
+	Lighting.ShadowSoftness = 0.4
+	Lighting.ExposureCompensation = -0.25
 	for _, c in ipairs(Lighting:GetChildren()) do
 		if c:IsA("BloomEffect") or c:IsA("SunRaysEffect") or c:IsA("ColorCorrectionEffect") or c:IsA("DepthOfFieldEffect") then
 			c:Destroy()
@@ -266,17 +266,12 @@ local function setupLighting()
 	end
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.Name = "GymGrade"
-	cc.Saturation = -0.1
-	cc.Contrast = 0.06
-	cc.Brightness = 0
-	cc.TintColor = RGB(255, 249, 240)
+	cc.Saturation = -0.08
+	cc.Contrast = 0.04
+	cc.Brightness = -0.03
+	cc.TintColor = RGB(255, 250, 244)
 	cc.Parent = Lighting
-	local bloom = Instance.new("BloomEffect")
-	bloom.Name = "SoftBloom"
-	bloom.Intensity = 0.12
-	bloom.Size = 20
-	bloom.Threshold = 2.2
-	bloom.Parent = Lighting
+	-- bloom намеренно нет: он и давал «свечение»
 end
 
 function Arena.Build(matCount)

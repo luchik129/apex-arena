@@ -1,6 +1,8 @@
 --!nonstrict
 -- Интерфейс (минимум на экране, всё по ситуации).
---  * 3 кнопки: A (атака), D (держать), H (руки). Пустые прячутся, надпись = что произойдёт.
+--  * 3 кнопки: S (вниз: проход/спроул/держать), A (движение: финт/приём), H (руки). Пустые прячутся,
+--    надпись = что произойдёт. На ПК — SPACE / Q / E под левой рукой, мышь не нужна.
+--  * Карточка обучения (шаг k/n) и «тренер» — короткая строка «кто что сделал и почему».
 --  * Одна шкала момента — появляется только в позиции и подписана целями именно этой позиции
 --    («TAKEDOWN ◀ ▶ SPRAWL OUT»), на спине превращается в шкалу «лопатки к ковру».
 --  * Одна строка-подсказка «что делать»: «HOLD DRIVE · TAP FINISH when green».
@@ -16,6 +18,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Moves = require(Shared:WaitForChild("Moves"))
 local Net = require(Shared:WaitForChild("Net"))
 local Context = require(Shared:WaitForChild("Context"))
+local TutorialSteps = require(Shared:WaitForChild("TutorialSteps"))
 
 local InputRemote = Net.Get("Input")
 
@@ -87,9 +90,28 @@ end
 -- Раскладка кнопок: центр (в «юнитах» от правого нижнего угла), размер в юнитах.
 -- Юнит = 12% высоты экрана на телефоне (не больше 90px), на ПК меньше. Меняй тут, если неудобно.
 HUD.Layout = {
-	{ slot = "D", x = 1.05, y = 1.05, size = 1.5, color = Color3.fromRGB(46, 96, 170) },
+	{ slot = "S", x = 1.05, y = 1.05, size = 1.5, color = Color3.fromRGB(46, 96, 170) },
 	{ slot = "A", x = 2.45, y = 2.1, size = 1.25, color = Color3.fromRGB(176, 58, 46) },
 	{ slot = "H", x = 2.95, y = 0.8, size = 1.05, color = Color3.fromRGB(58, 128, 84) },
+}
+
+-- Названия кнопок по устройству (подставляются в {S} {A} {H} {MOVE})
+local KEYNAMES = {
+	kb = { S = "SPACE", A = "Q", H = "E", MOVE = "WASD" },
+	pad = { S = "(A)", A = "(X)", H = "(Y)", MOVE = "the LEFT STICK" },
+	touch = { S = "DOWN", A = "MOVE", H = "HANDS", MOVE = "your LEFT THUMB" },
+}
+
+-- «Тренер»: почему так вышло. Позиции — что здесь главное (по 2 раза за сессию).
+local COACH_POS = {
+	["Leg/o"] = "YOU'VE GOT HIS LEG. HOLD {S} TO DRIVE — FILL THE BAR TO SCORE THE TAKEDOWN",
+	["Leg/d"] = "HE HAS YOUR LEG! HOLD {S} TO SPRAWL YOUR HIPS BACK · {A} = WHIZZER",
+	["Front/o"] = "YOU STUFFED HIS SHOT — HE'S UNDER YOU. HOLD {S} TO PRESSURE · {A} SPINS BEHIND (+3)",
+	["Front/d"] = "YOUR SHOT GOT STUFFED. HOLD {S} TO LIFT YOUR HEAD · {A} RE-SHOOTS",
+	["Mat/o"] = "YOU'RE ON TOP. HOLD {S} TO RIDE, BREAK HIM FLAT WITH {A}, THEN TURN HIM",
+	["Mat/d"] = "YOU'RE ON BOTTOM. HOLD {S} TO KEEP BASE · {A} STAND UP · {H} SIT-OUT — ESCAPE = +1",
+	["Exposure/o"] = "HIS BACK IS TO THE MAT! HOLD {S} TO SINK IT — 2 SEC = NEAR FALL, FLAT = PIN",
+	["Exposure/d"] = "YOU'RE ON YOUR BACK! HOLD {S} TO BRIDGE · {A} = HIP HEIST OUT",
 }
 
 local KIND_COLORS = {
@@ -164,7 +186,171 @@ function HUD.new()
 	self:BuildButtons()
 	self:BuildChoice()
 	self:BuildStick()
+	self:BuildTutorial()
+	self:BuildCoach()
 	return self
+end
+
+-- последнее устройство ввода: "kb" | "pad" | "touch"
+function HUD:Device()
+	if self.input and self.input.device then
+		return self.input.device
+	end
+	return (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and "touch" or "kb"
+end
+
+function HUD:Key(slot)
+	return KEYNAMES[self:Device()][slot] or slot
+end
+
+-- подставить названия кнопок в текст
+function HUD:Keyify(str)
+	local names = KEYNAMES[self:Device()]
+	return (string.gsub(str or "", "{(%u+)}", function(k)
+		return names[k] or k
+	end))
+end
+
+------------------------------------------------------------------------------------------
+-- Обучение: карточка «шаг k/n» слева сверху, кнопка шага подсвечена
+------------------------------------------------------------------------------------------
+function HUD:BuildTutorial()
+	local card = frame(self.gui, {
+		Name = "Tutorial",
+		Position = UDim2.new(0, 12, 0, 92),
+		Size = UDim2.new(0.34, 0, 0, 118),
+		BackgroundColor3 = Color3.fromRGB(18, 20, 26),
+		BackgroundTransparency = 0.12,
+		Visible = false,
+	})
+	corner(card, UDim.new(0, 10))
+	stroke(card, 2, Color3.fromRGB(255, 214, 90), 0.2)
+	local lim = Instance.new("UISizeConstraint")
+	lim.MinSize = Vector2.new(250, 100)
+	lim.MaxSize = Vector2.new(420, 140)
+	lim.Parent = card
+	self.tutStepText = text(card, {
+		Position = UDim2.new(0, 12, 0, 8),
+		Size = UDim2.new(0.5, 0, 0, 14),
+		Font = FONT2,
+		TextColor3 = Color3.fromRGB(255, 214, 90),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "TUTORIAL · 1/10",
+	})
+	self.tutTitle = text(card, {
+		Position = UDim2.new(0, 12, 0, 24),
+		Size = UDim2.new(1, -24, 0, 26),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "",
+	})
+	textStroke(self.tutTitle, 1.5, 0.5)
+	self.tutBody = text(card, {
+		Position = UDim2.new(0, 12, 0, 54),
+		Size = UDim2.new(1, -24, 1, -62),
+		Font = FONT2,
+		TextScaled = true,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextColor3 = Color3.fromRGB(230, 230, 230),
+		Text = "",
+	})
+	local tl = Instance.new("UITextSizeConstraint")
+	tl.MaxTextSize = 18
+	tl.Parent = self.tutBody
+	local skip = Instance.new("TextButton")
+	skip.Name = "Skip"
+	skip.AnchorPoint = Vector2.new(1, 0)
+	skip.Position = UDim2.new(1, -8, 0, 6)
+	skip.Size = UDim2.fromOffset(64, 22)
+	skip.BackgroundColor3 = Color3.fromRGB(60, 60, 68)
+	skip.BackgroundTransparency = 0.2
+	skip.Font = FONT2
+	skip.TextScaled = true
+	skip.TextColor3 = WHITE
+	skip.Text = "SKIP"
+	skip.Parent = card
+	corner(skip, UDim.new(0, 6))
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 4)
+	pad.PaddingBottom = UDim.new(0, 4)
+	pad.Parent = skip
+	skip.Activated:Connect(function()
+		InputRemote:FireServer("Tut", "skip")
+	end)
+	self.tutCard = card
+	self.tutStep = 0
+	self.tutShownStep = -1
+end
+
+function HUD:UpdateTutorial()
+	local step = (self.folder and self.folder:GetAttribute("TutStep")) or 0
+	self.tutStep = step
+	local s = TutorialSteps[step]
+	self.tutCard.Visible = s ~= nil
+	self.tutButton.Visible = s == nil
+	self.tutSlot = s and s.slot or nil
+	if s then
+		self.tutStepText.Text = string.format("TUTORIAL · %d/%d", step, #TutorialSteps)
+		self.tutTitle.Text = s.title
+		-- текст обновляем каждый кадр: устройство могло смениться
+		self.tutBody.Text = self:Keyify(s.text)
+		if step ~= self.tutShownStep then
+			self.tutShownStep = step
+			-- новый шаг: короткий «пульс» карточки
+			self.tutCard.BackgroundColor3 = Color3.fromRGB(70, 62, 30)
+			TweenService:Create(self.tutCard, TweenInfo.new(0.5), { BackgroundColor3 = Color3.fromRGB(18, 20, 26) }):Play()
+		end
+	else
+		self.tutShownStep = -1
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Тренер: одна строка по центру — «кто что сделал и почему» + что делать дальше
+------------------------------------------------------------------------------------------
+function HUD:BuildCoach()
+	local holder = frame(self.gui, {
+		Name = "Coach",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.71),
+		Size = UDim2.new(0.62, 0, 0, 30),
+		BackgroundColor3 = Color3.fromRGB(14, 14, 18),
+		BackgroundTransparency = 0.3,
+		Visible = false,
+	})
+	corner(holder, UDim.new(0, 8))
+	local lim = Instance.new("UISizeConstraint")
+	lim.MaxSize = Vector2.new(760, 30)
+	lim.Parent = holder
+	self.coachText = text(holder, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -16, 1, -8),
+		Font = FONT2,
+		Text = "",
+	})
+	self.coach = holder
+	self.coachUntil = 0
+	self.coachCount = {}
+end
+
+-- key — для лимита «сколько раз за сессию показывать» (limit = nil — всегда)
+function HUD:Coach(key, msg, dur, limit, color)
+	if not msg then
+		return
+	end
+	if limit then
+		local n = self.coachCount[key] or 0
+		if n >= limit then
+			return
+		end
+		self.coachCount[key] = n + 1
+	end
+	self.coachText.Text = self:Keyify(msg)
+	self.coachText.TextColor3 = color or WHITE
+	self.coach.Visible = true
+	self.coachUntil = os.clock() + (dur or 2.5)
 end
 
 function HUD:SetVisuals(visuals, controller)
@@ -300,6 +486,10 @@ function HUD:BuildScoreboard()
 	end
 	self.camButton = smallButton("Cam", UDim2.new(1, -12, 0, 10), "CAM: 3RD")
 	self.botButton = smallButton("Bot", UDim2.new(1, -12, 0, 48), "BOT: MED")
+	self.tutButton = smallButton("Tutorial", UDim2.new(1, -12, 0, 86), "TUTORIAL")
+	self.tutButton.Activated:Connect(function()
+		InputRemote:FireServer("Tut", "start")
+	end)
 
 	self.isPC = UserInputService.KeyboardEnabled
 	if self.isPC then
@@ -310,7 +500,7 @@ function HUD:BuildScoreboard()
 			Font = FONT2,
 			TextTransparency = 0.25,
 			TextXAlignment = Enum.TextXAlignment.Left,
-			Text = "WASD move · buttons: J K L · E hand · SPACE (hold) · F · V camera · RMB look",
+			Text = "WASD move  ·  SPACE down: shoot / sprawl / hold  ·  Q move: fake / escape  ·  E hands  ·  V camera",
 		})
 	end
 end
@@ -608,6 +798,7 @@ function HUD:OnEvent(ev)
 	end
 	local mine = (ev.w == char)
 	if ev.type == "Fx" then
+		self:CoachFx(ev, mine)
 		local col = KIND_COLORS[ev.kind] or WHITE
 		-- на экран — только то, что важно: очки, конец, тайминг своей защиты, финт, усталость
 		if ev.kind == "timing" or ev.kind == "tired" then
@@ -627,9 +818,11 @@ function HUD:OnEvent(ev)
 			if Moves.Shots[ev.a] then
 				self:Pop(self.callout, label, self:OppColor(), 0.8)
 				self:StartRing(ev.a, ev.t0, ev.speed or 1)
+				self:Coach("oppshot", "HE'S SHOOTING! PRESS {S} WHEN THE RING ON THE BUTTON TURNS GREEN", 1.6, 4, KIND_COLORS.shot)
 			elseif ev.a == "Fake" then
 				self:Pop(self.callout, "FAKE!", Color3.fromRGB(255, 230, 120), 0.6)
 				self.ring = nil
+				self:Coach("oppfake", "THAT WAS A FAKE — DON'T SPRAWL UNTIL HE REALLY DROPS", 1.6, 3, KIND_COLORS.fake)
 			end
 		end
 	elseif ev.type == "Mv" then
@@ -654,6 +847,56 @@ function HUD:OnEvent(ev)
 		TweenService:Create(self.fade, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
 	elseif ev.type == "Pos" then
 		self.ring = nil
+	end
+end
+
+-- Объяснения к событиям сервера
+function HUD:CoachFx(ev, mine)
+	local t = ev.text or ""
+	local inTut = (self.tutStep or 0) > 0
+	if ev.kind == "timing" and mine then
+		if t == "LATE" then
+			self:Coach("late", "LATE — SPRAWL AS SOON AS HE DROPS LOW, NOT WHEN HE HITS YOU", 2.2, nil, KIND_COLORS.timing)
+		elseif t == "EARLY" then
+			self:Coach("early", "TOO EARLY — WAIT UNTIL HE COMMITS TO THE SHOT (RING GREEN)", 2.2, nil, KIND_COLORS.timing)
+		end
+	elseif t == "WHIFF" then
+		if mine then
+			self:Coach("whiff", "TOO FAR — WALK IN CLOSE (OR TIE UP WITH {H}) BEFORE YOU SHOOT", 2.4, nil, KIND_COLORS.miss)
+		else
+			self:Coach("hewhiff", "HE SHOT FROM TOO FAR AND MISSED — HE'S OPEN, ATTACK!", 2, 3, KIND_COLORS.chance)
+		end
+	elseif ev.kind == "def" and (t == "SPRAWL" or t == "DOWNBLOCK" or t == "PERFECT SPRAWL" or t == "PERFECT DOWNBLOCK") then
+		if not mine and not inTut then
+			self:Coach("stuffed", "HE SAW YOUR SHOT COMING. SET IT UP FIRST: TIE UP WITH {H} OR FAKE WITH {A}", 2.8, 4)
+		end
+	elseif ev.kind == "fake" and string.find(t, "BIT") then
+		if mine then
+			self:Coach("bit", "HE BIT ON THE FAKE — SHOOT NOW WITH {S}!", 1.6, nil, KIND_COLORS.chance)
+		else
+			self:Coach("ibit", "YOU BIT ON HIS FAKE — HE'S ABOUT TO SHOOT FOR REAL", 1.8, 3, KIND_COLORS.danger)
+		end
+	elseif ev.kind == "score" and not inTut then
+		local why
+		if string.find(t, "^TAKEDOWN") then
+			why = mine and "+3 TAKEDOWN — YOU GOT BEHIND HIM WITH CONTROL. NOW RIDE HIM ON TOP"
+				or "HE TOOK YOU DOWN (+3). KEEP YOUR BASE AND ESCAPE FOR +1"
+		elseif string.find(t, "^ESCAPE") then
+			why = mine and "+1 ESCAPE — YOU GOT AWAY FROM BOTTOM. BACK ON YOUR FEET"
+				or "HE ESCAPED (+1). YOU'RE BACK IN NEUTRAL"
+		elseif string.find(t, "^REVERSAL") then
+			why = mine and "+2 REVERSAL — YOU WENT FROM BOTTOM TO TOP" or "HE REVERSED YOU (+2) — NOW YOU'RE ON BOTTOM"
+		elseif string.find(t, "^NEAR FALL") then
+			why = mine and "BACK POINTS! KEEP HIM THERE — SHOULDERS FLAT = PIN, YOU WIN"
+				or "HE SCORED BACK POINTS — BRIDGE AND TURN TO YOUR BELLY"
+		end
+		if why then
+			self:Coach("score" .. t .. tostring(mine), why, 3, 2, mine and KIND_COLORS.score or nil)
+		end
+	elseif t == "GASSED" and mine then
+		self:Coach("gassed", "OUT OF GAS — EVERY MOVE COSTS STAMINA. EASE OFF FOR A SECOND", 2.5, 3, KIND_COLORS.tired)
+	elseif string.find(t, "^STALLING") and mine then
+		self:Coach("stall", "STALLING — THE REF WANTS YOU TO ATTACK, NOT BACK AWAY", 2.5, 3, KIND_COLORS.danger)
 	end
 end
 
@@ -785,7 +1028,7 @@ function HUD:StartRing(shotName, t0, speed)
 	local contact = t0 + (m.windup + m.shoot) / math.max(speed, 0.1)
 	local win = m.defense[best]
 	self.ring = {
-		slot = "D",
+		slot = "S",
 		t0 = t0,
 		contact = contact,
 		pFrom = contact - win.perfect[2],
@@ -936,6 +1179,10 @@ function HUD:Update(dt)
 	local char, opp = self:MyModels()
 	local wrestling = f ~= nil and char ~= nil and char:GetAttribute("Wrestler") == true
 	self.buttonHolder.Visible = wrestling
+	self:UpdateTutorial()
+	if self.coach.Visible and os.clock() > self.coachUntil then
+		self.coach.Visible = false
+	end
 	self.scoreboard.Visible = f ~= nil
 	if not wrestling then
 		self.moment.Visible = false
@@ -996,6 +1243,15 @@ function HUD:Update(dt)
 		info.shot = self.controller and self.controller:PredictShot() or "DoubleLeg"
 	end
 	local ctx = Context.Get(state, role, info)
+
+	-- тренер: вход в новую позицию — что здесь главное
+	local posKey = role and (state .. "/" .. role) or state
+	if posKey ~= self.lastPosKey then
+		self.lastPosKey = posKey
+		if (self.tutStep or 0) == 0 and COACH_POS[posKey] then
+			self:Coach(posKey, COACH_POS[posKey], 3.2, 2, (role == "o") and Color3.fromRGB(170, 240, 190) or Color3.fromRGB(255, 200, 150))
+		end
+	end
 
 	-- стойка: только маленький контроль рук и хваты
 	local neutral = (state == "Neutral")
@@ -1074,20 +1330,28 @@ function HUD:Update(dt)
 	local promptParts = {}
 	for _, slot in ipairs(Context.Slots) do
 		local item = self.buttons[slot]
-		local e = ctx[slot]
+		local e = Context.Button(ctx, slot)
 		local b = item.button
 		local heldAt = self.heldSlots[slot]
 		b.Visible = e ~= nil
 		if e then
 			item.label.Text = e.l or ""
+			local dev = self:Device()
+			item.key.Text = (dev == "kb") and ("[" .. KEYNAMES.kb[slot] .. "]") or KEYNAMES[dev][slot]
 			local both = (e.hold ~= nil and e.a ~= nil)
 			item.holdTag.Visible = e.hold ~= nil
 			item.holdTag.Text = both and (e.tap and ("TAP: " .. e.tap) or "TAP · HOLD") or "HOLD"
 			b.BackgroundTransparency = heldAt and 0.02 or 0.2
-			local tapMove = battle and e.a ~= nil
+			local tapMove = battle and e.a ~= nil and slot ~= "S"
 			local openTap = tapMove and myOpening
 			item.now.Visible = openTap
-			if heldAt then
+			local tutGlow = (self.tutSlot == slot)
+			if tutGlow and not heldAt then
+				-- обучение: нужная кнопка мигает жёлтым
+				item.stroke.Color = Color3.fromRGB(255, 214, 90)
+				item.stroke.Transparency = 0
+				item.stroke.Thickness = 4 + math.sin(clock * 8) * 2
+			elseif heldAt then
 				item.stroke.Color = WHITE
 				item.stroke.Transparency = 0
 				item.stroke.Thickness = 4
@@ -1103,12 +1367,13 @@ function HUD:Update(dt)
 			item.fill.Size = UDim2.fromScale(1, 0)
 			-- подсказка
 			if battle then
-				if e.hold and slot == "D" then
-					table.insert(promptParts, "HOLD " .. (e.l or ""))
-				elseif e.hold then
-					table.insert(promptParts, "HOLD " .. (e.l or "") .. (e.tap and (" · TAP " .. e.tap) or ""))
+				local k = self:Key(slot)
+				if e.hold then
+					table.insert(promptParts, "HOLD " .. k .. " " .. (e.l or "") .. (e.tap and (" · TAP " .. e.tap) or ""))
 				elseif e.a and slot == "A" then
-					table.insert(promptParts, "TAP " .. (e.l or "") .. " ON GREEN")
+					table.insert(promptParts, k .. " " .. (e.l or "") .. " ON GREEN")
+				elseif e.a then
+					table.insert(promptParts, k .. " " .. (e.l or ""))
 				end
 			end
 		end
@@ -1121,10 +1386,11 @@ function HUD:Update(dt)
 	if battle then
 		self.prompt.Text = table.concat(promptParts, "  ·  ")
 	elseif state == "Neutral" and self.ring then
-		self.prompt.Text = "PRESS " .. ((ctx.D and ctx.D.l) or "SPRAWL") .. " WHEN THE RING IS GREEN"
+		local e = Context.Button(ctx, "S")
+		self.prompt.Text = self:Key("S") .. " = " .. ((e and e.l) or "SPRAWL") .. " WHEN THE RING IS GREEN"
 	elseif state == "Neutral" then
 		local sh = info.shot and Context.ShotShort[info.shot] or "DOUBLE"
-		self.prompt.Text = "SHOOT = " .. sh .. " (HOLD TO DRIVE, TAP TWICE = FAKE)"
+		self.prompt.Text = self:Key("S") .. " SHOOT " .. sh .. "  ·  " .. self:Key("A") .. " FAKE  ·  " .. self:Key("H") .. " HANDS"
 	else
 		self.prompt.Text = ""
 	end
@@ -1137,7 +1403,6 @@ function HUD:Update(dt)
 	end
 
 	if self.hint then
-		self.hint.Text = "WASD move · J attack · SPACE hold/defend · E hands · walk sideways + J = single · V camera"
 	end
 end
 

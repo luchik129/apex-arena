@@ -526,7 +526,7 @@ function Positions.Install(Match)
 			dm = dm + (st.m - 0.5) * B.Momentum
 			st.m = math.clamp(st.m + dm * dt, 0, 1)
 			if st.m >= 1 then
-				local blast = (oh == "Drive") and o.stamina > 35
+				local blast = (oh == "Drive") and o.stamina > 35 and not self.tut
 				return self:Takedown(o, d, st.kind, blast)
 			elseif st.m <= 0 then
 				self:Fx("SPRAWLED OUT", d, "def")

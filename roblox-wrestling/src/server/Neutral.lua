@@ -58,7 +58,7 @@ function Neutral.Install(Match)
 		if sh then
 			-- во время смены уровня: ещё раз A (или H) = финт
 			local inWindup = t <= sh.t0 + sh.windup + Moves.FakeGrace
-			if inWindup and (slot == "A" or slot == "H") then
+			if inWindup and slot ~= "D" then
 				return self:FakeShot(w, opp, t)
 			end
 			return
@@ -66,8 +66,15 @@ function Neutral.Install(Match)
 		if t < w.busyUntil - Config.Net.BusyTolerance then
 			return self:Reject(w, slot, "busy")
 		end
-		if slot == "A" then
+		local incoming = opp.shot and t <= opp.shot.contact + 0.05
+		if slot == "S" and incoming then
+			-- соперник уже проходит: «вниз» = защита
+			local def = Context.PickDefense(opp.shot.def)
+			self:StartDefense(w, def, slot, t)
+		elseif slot == "S" then
 			self:StartShot(w, opp, self:PickShot(w, opp), slot, t)
+		elseif slot == "A" then
+			self:Feint(w, opp, t)
 		elseif slot == "D" then
 			-- защита подбирается под проход соперника (спрол / даунблок), решает тайминг
 			local def = Context.PickDefense(opp.shot and opp.shot.def or nil)
@@ -123,6 +130,10 @@ function Neutral.Install(Match)
 		end
 		scale = scale * (1 + 0.4 * (1 - w.stamina / Config.Stamina.Max))
 		scale = scale * (opts.scale or 1)
+		-- бот проходит медленнее на лёгких уровнях (и совсем медленно в обучении) — успеваешь понять
+		if w.bot then
+			scale = scale * ((self.tut and Config.Tutorial.BotShotSlow) or Config.BotShotSlow[self.botLevel] or 1)
+		end
 		local windup = m.windup * scale
 		local contact = t + windup + m.shoot
 		local speed = (m.windup + m.shoot) / (windup + m.shoot)
@@ -162,12 +173,57 @@ function Neutral.Install(Match)
 			w.fakeOpening = now() + Moves.FakeOpening
 			self:AddAdv(w, 14)
 			self:Fx("FAKE — HE BIT!", w, "fake")
+			if self.TutEvent then
+				self:TutEvent("bit", w)
+			end
 		else
 			self:Fx("FAKE", w, "fake")
 		end
 		if opp.bot then
 			opp.bot:OnOpponentFake()
 		end
+	end
+
+	-- Финт с места (Q): ложная смена уровня. Если соперник ушёл в защиту — «купился»:
+	-- он застрял, а твой следующий проход быстрее и его окна уже.
+	function Match:Feint(w, opp, t)
+		if not self:Spend(w, "Fake", true) then
+			return self:Reject(w, "A", "gassed")
+		end
+		w.lastAttempt = t
+		local A = Moves.Actions.Fake
+		self:SetAction(w, "Fake", t, A.busy, A.lockMove)
+		local myEpoch = self.epoch
+		if opp.bot then
+			-- бот видит «смену уровня» как начало прохода и может клюнуть
+			opp.bot:OnOpponentShot({ name = "DoubleLeg", def = Moves.Shots.DoubleLeg, t0 = t,
+				contact = t + Moves.Shots.DoubleLeg.windup + Moves.Shots.DoubleLeg.shoot, feint = true })
+			self:After(t + 0.12, function()
+				if opp.bot and self.epoch == myEpoch then
+					opp.bot:OnOpponentFake()
+				end
+			end)
+		end
+		self:After(t + 0.5, function()
+			if self.epoch ~= myEpoch or self.state ~= "Neutral" then
+				return
+			end
+			local d = opp.defense
+			if d and d.t >= t - 0.1 then
+				local B = Moves.Actions.Bit
+				opp.defense = nil
+				opp.busyUntil = math.max(opp.busyUntil, now() + B.busy)
+				opp.lockUntil = math.max(opp.lockUntil, now() + B.lockMove)
+				opp.bitUntil = now() + B.busy
+				self:Drain(opp, 5)
+				w.fakeOpening = now() + Moves.FakeOpening
+				self:AddAdv(w, 14)
+				self:Fx("FAKE — HE BIT!", w, "fake")
+				if self.TutEvent then
+					self:TutEvent("bit", w)
+				end
+			end
+		end)
 	end
 
 	-- Смена прохода во время смены уровня (single -> double и т.п.)
@@ -248,6 +304,9 @@ function Neutral.Install(Match)
 
 		local legAnchor = self:LegAnchor(w, opp)
 		if quality == "perfect" and def.name == best then
+			if self.TutEvent then
+				self:TutEvent("defended", opp)
+			end
 			self:AddAdv(opp, 30)
 			self:Fx(def.name == "Sprawl" and "PERFECT SPRAWL" or "PERFECT DOWNBLOCK", opp, "def")
 			self:StartFront(opp, w, 0.66, legAnchor, "stuff")
@@ -267,6 +326,9 @@ function Neutral.Install(Match)
 				or opp.stamina < Config.Stamina.Gassed then
 				start = 0.85
 			end
+		end
+		if quality and self.TutEvent then
+			self:TutEvent("defended", opp)
 		end
 		if quality then
 			self:Fx(def.name == "Sprawl" and "SPRAWL" or "DOWNBLOCK", opp, "def")

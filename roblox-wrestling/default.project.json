@@ -25,11 +25,11 @@
     "Lighting": {
       "$properties": {
         "Technology": "Future",
-        "Brightness": 1,
+        "Brightness": 0.6,
         "GlobalShadows": true,
-        "ShadowSoftness": 0.35,
-        "EnvironmentDiffuseScale": 0.55,
-        "EnvironmentSpecularScale": 0.15
+        "ShadowSoftness": 0.4,
+        "EnvironmentDiffuseScale": 0.45,
+        "EnvironmentSpecularScale": 0.05
       }
     }
   }

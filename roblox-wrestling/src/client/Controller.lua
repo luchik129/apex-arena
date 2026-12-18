@@ -144,9 +144,9 @@ function Controller:Slot(slot, down)
 		InputRemote:FireServer("P", slot, now)
 		return
 	end
-	-- финт во время смены уровня: ещё раз A (или H)
+	-- финт во время смены уровня: любая кнопка ещё раз
 	if self.shot and now <= self.shot.t0 + self.shot.windup + Moves.FakeGrace then
-		if slot == "A" or slot == "H" then
+		if slot == "S" or slot == "A" or slot == "H" then
 			self.shot = nil
 			local d = Moves.Actions.Fake
 			self.busyUntil = now + d.busy
@@ -167,7 +167,9 @@ end
 function Controller:DoPress(slot, now)
 	self.buffer = nil
 	local oppModel = self:Opponent()
-	local shotName = (slot == "A") and self:PredictShot() or nil
+	-- S: если соперник уже проходит — защита (спроул/блок), иначе — свой проход
+	local incoming = (slot == "S" or slot == "D") and self:OppShot() or nil
+	local shotName = (slot == "S" and not incoming) and self:PredictShot() or nil
 	local animName = nil
 	if shotName then
 		local m = Moves.Shots[shotName]
@@ -175,9 +177,8 @@ function Controller:DoPress(slot, now)
 		self.busyUntil = self.shot.contact + 2
 		self.lockUntil = self.busyUntil
 		animName = shotName
-	elseif slot == "D" then
-		local os = self:OppShot()
-		local name = Context.PickDefense(os and Moves.Shots[os] or nil)
+	elseif slot == "S" or slot == "D" then
+		local name = Context.PickDefense(incoming and Moves.Shots[incoming] or nil)
 		local d = Moves.Actions[name]
 		self.busyUntil = now + d.busy
 		self.lockUntil = now + d.lockMove
@@ -185,6 +186,12 @@ function Controller:DoPress(slot, now)
 			self.pushBack = now + 0.14
 		end
 		animName = name
+	elseif slot == "A" then
+		-- финт: дёрнулся в проход и остался на месте
+		local d = Moves.Actions.Fake
+		self.busyUntil = now + d.busy
+		self.lockUntil = now + (d.lockMove or 0)
+		animName = "Fake"
 	elseif slot == "H" then
 		animName = self:PredictHand(oppModel)
 		local d = animName and Moves.Actions[animName]

@@ -71,6 +71,10 @@ local function onCharacter(player, character)
 	byPlayer[player] = { match = m, w = w }
 	if withBot then
 		m:SpawnBot()
+		-- новичок сначала проходит короткое обучение (можно пропустить)
+		if not player:GetAttribute("TutDone") then
+			m:TutStart(w)
+		end
 	end
 end
 
@@ -97,6 +101,7 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 
 -- Ввод: ("P", слот, время) нажал · ("R", слот, время) отпустил · ("Choose", вариант) · ("BotLevel", n)
+-- · ("Tut", "start"/"skip") обучение
 InputRemote.OnServerEvent:Connect(function(player, kind, a, b)
 	if type(kind) ~= "string" then
 		return

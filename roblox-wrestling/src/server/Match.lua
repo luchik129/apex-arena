@@ -26,6 +26,7 @@ local CharacterFactory = require(script.Parent.CharacterFactory)
 local BotAI = require(script.Parent.BotAI)
 local Neutral = require(script.Parent.Neutral)
 local Positions = require(script.Parent.Positions)
+local Tutorial = require(script.Parent.Tutorial)
 
 local EventRemote = Net.Get("Event")
 
@@ -53,7 +54,7 @@ function Match.new(id, centerCF)
 	self.adv = 0 -- преимущество в руках с точки зрения угла A (-100..100)
 	self.score = { A = 0, B = 0 }
 	self.timers = {}
-	self.botLevel = 2
+	self.botLevel = 1 -- новичок начинает с лёгкого бота
 	self.pubT = 0
 	self.state = "Stopped"
 	self.st = {}
@@ -190,6 +191,11 @@ function Match:RemoveWrestler(w)
 	self.state = "Stopped"
 	self.st = {}
 	self.running = false
+	if self.tut then
+		self.tut = nil
+		self.folder:SetAttribute("TutStep", 0)
+		self:Broadcast({ type = "Tut", step = 0 })
+	end
 	self:LinkOpponents()
 	self.score = { A = 0, B = 0 }
 	self.adv = 0
@@ -465,7 +471,7 @@ function Match:Stamp(stamp)
 	return t0
 end
 
-local VALID_SLOT = { A = true, D = true, H = true }
+local VALID_SLOT = { S = true, A = true, D = true, H = true }
 
 function Match:HandleInput(w, kind, a, b)
 	if kind == "BotLevel" then
@@ -476,11 +482,31 @@ function Match:HandleInput(w, kind, a, b)
 		return
 	elseif kind == "Choose" then
 		return self:Choose(w, a)
+	elseif kind == "Tut" then
+		if a == "skip" then
+			self:TutStop(false)
+		elseif a == "start" then
+			self:TutStart(w)
+		end
+		return
 	end
 	if not VALID_SLOT[a] then
 		return
 	end
 	local t = self:Stamp(b)
+	-- ПРОБЕЛ (S): в стойке — свой слот (проход/спрол), в позициях — удержание D.
+	-- Отпускание идёт в тот слот, куда ушло нажатие (позиция могла смениться, пока держал).
+	if a == "S" then
+		if kind == "P" then
+			w.sMap = (self.state == "Neutral" or self.state == "Stopped") and "S" or "D"
+			a = w.sMap
+		else
+			a = w.sMap or "S"
+			if not w.held[a] then
+				a = w.held.S and "S" or "D"
+			end
+		end
+	end
 	if kind == "P" then
 		self:Press(w, a, t)
 	elseif kind == "R" then
@@ -573,7 +599,8 @@ function Match:CurrentHold(w)
 		return nil
 	end
 	for _, slot in ipairs(HOLD_ORDER) do
-		if w.held[slot] then
+		-- ПРОБЕЛ, зажатый ещё в стойке (дожим прохода / спрол), продолжает работать удержанием
+		if w.held[slot] or (slot == "D" and w.held.S) then
 			local e = self:SlotEntry(w, slot)
 			if e and e.hold then
 				return e.hold
@@ -596,6 +623,10 @@ function Match:Award(w, pts, what)
 	self:Fx((WHAT[what] or what) .. " +" .. pts, w, "score")
 	self:Ref("Points", w, { pts = pts, what = what })
 	self:Publish(true)
+	if self.tut then
+		self:TutEvent("award", w, what)
+		return
+	end
 	-- овертайм: первое очко побеждает
 	if self.overtime and self.score[w.corner] > self.score[self:Other(w).corner] then
 		self:After(now() + 1.2, function()
@@ -886,6 +917,10 @@ function Match:EndMatch(winner, how)
 	if self.state == "Over" then
 		return
 	end
+	if self.tut then
+		-- в обучении матч не заканчивается (туше засчитывается как выполненный шаг)
+		return self:TutEvent("fall", winner)
+	end
 	self.epoch = self.epoch + 1
 	self.running = false
 	self:FinishNearFall(true)
@@ -913,6 +948,9 @@ function Match:EndMatch(winner, how)
 end
 
 function Match:StallCall(w)
+	if self.tut then
+		return
+	end
 	w.stalls = w.stalls + 1
 	local n = w.stalls
 	local opp = self:Other(w)
@@ -1000,8 +1038,13 @@ function Match:Update(dt)
 		return
 	end
 
+	-- обучение: свои шаги, часы стоят
+	if self.tut then
+		self:TutUpdate(t)
+	end
+
 	-- часы
-	if self.running and ACTIVE_STATES[self.state] then
+	if self.running and ACTIVE_STATES[self.state] and not self.tut then
 		self.clockLeft = self.clockLeft - dt
 		if self.clockLeft <= 0 then
 			self.clockLeft = 0
@@ -1039,5 +1082,6 @@ end
 
 Neutral.Install(Match)
 Positions.Install(Match)
+Tutorial.Install(Match)
 
 return Match

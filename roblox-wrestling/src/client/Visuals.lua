@@ -239,7 +239,7 @@ function Visuals:SetGlow(e, color)
 	for _, n in ipairs({ "HandL", "HandR" }) do
 		local p = e.parts[n]
 		if color then
-			p.Material = Enum.Material.Neon
+			p.Material = Enum.Material.SmoothPlastic
 			p.Color = color
 		else
 			p.Material = Enum.Material.SmoothPlastic

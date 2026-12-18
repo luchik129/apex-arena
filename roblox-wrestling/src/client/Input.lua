@@ -1,7 +1,8 @@
 --!nonstrict
 -- Ввод: клавиатура, геймпад, сенсор (свой плавающий стик слева + кнопки справа).
 -- Наружу: GetMove() -> Vector2 (x вправо, y вперёд), OnSlot(fn(slot, down)), ConsumeLook() -> Vector2.
--- Кнопки — это «слоты» (A — атака, D — держать, H — руки): что они делают, зависит от позиции (см. Context.lua).
+-- Кнопки — это «слоты» (S — вниз, A — движение, H — руки): что они делают, зависит от позиции (см. Context.lua).
+-- Input.device: "kb" | "pad" | "touch" — последнее использованное устройство (для подписей кнопок).
 -- Важно и нажатие, и отпускание: удержание продлевает действие.
 local UserInputService = game:GetService("UserInputService")
 
@@ -9,14 +10,19 @@ local Input = {}
 Input.__index = Input
 
 Input.Keys = {
-	[Enum.KeyCode.J] = "A",
-	[Enum.KeyCode.Space] = "D",
-	[Enum.KeyCode.E] = "H",
+	-- клавиатура: всё под левой рукой, мышь не нужна
+	[Enum.KeyCode.Space] = "S", -- ВНИЗ: проход / спроул / главный удерживаемый приём
+	[Enum.KeyCode.Q] = "A", -- ДВИЖЕНИЕ: финт / смена / вторая техника
+	[Enum.KeyCode.E] = "H", -- РУКИ: захват рук / контроль рук
+	-- запасные (правая рука)
+	[Enum.KeyCode.J] = "S",
+	[Enum.KeyCode.K] = "A",
+	[Enum.KeyCode.L] = "H",
 	-- геймпад
+	[Enum.KeyCode.ButtonA] = "S",
+	[Enum.KeyCode.ButtonR2] = "S",
 	[Enum.KeyCode.ButtonX] = "A",
-	[Enum.KeyCode.ButtonR2] = "A",
-	[Enum.KeyCode.ButtonA] = "D",
-	[Enum.KeyCode.ButtonL2] = "D",
+	[Enum.KeyCode.ButtonL2] = "A",
 	[Enum.KeyCode.ButtonY] = "H",
 	[Enum.KeyCode.ButtonR1] = "H",
 }
@@ -42,12 +48,17 @@ function Input.new(hud)
 	self.listeners = {}
 	self.camToggle = {}
 	self.stickRadius = 70
+	if hud then
+		hud.input = self
+	end
+	self.device = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and "touch" or "kb"
 
 	UserInputService.InputBegan:Connect(function(io, gp)
 		if io.UserInputType == Enum.UserInputType.Keyboard or io.UserInputType.Name:sub(1, 7) == "Gamepad" then
 			if gp and io.UserInputType == Enum.UserInputType.Keyboard then
 				return -- печатает в чат
 			end
+			self.device = io.UserInputType == Enum.UserInputType.Keyboard and "kb" or "pad"
 			if MOVE[io.KeyCode] then
 				self.held[io.KeyCode] = true
 			end
@@ -98,6 +109,7 @@ function Input.new(hud)
 		local cam = workspace.CurrentCamera
 		local w = cam and cam.ViewportSize.X or 1000
 		local p = touch.Position
+		self.device = "touch"
 		if p.X < w * 0.45 and not self.stickTouch then
 			self.stickTouch = touch
 			self.stickOrigin = Vector2.new(p.X, p.Y)
