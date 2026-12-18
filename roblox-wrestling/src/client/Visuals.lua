@@ -286,9 +286,9 @@ function Visuals:Telegraph(e, color)
 	ring.CanCollide = false
 	ring.CanQuery = false
 	ring.CanTouch = false
-	ring.Material = Enum.Material.Neon
-	ring.Color = color or Color3.fromRGB(255, 210, 60)
-	ring.Transparency = 0.25
+	ring.Material = Enum.Material.SmoothPlastic
+	ring.Color = color or Color3.fromRGB(235, 225, 200)
+	ring.Transparency = 0.55
 	ring.Size = V(0.05, 2.5, 2.5)
 	local g = e.anim.rootCF or CFrame.new(e.root.Position - V(0, Config.Character.GroundOffset, 0))
 	ring.CFrame = CFrame.new(g.Position + V(0, 0.08, 0)) * CFrame.Angles(0, 0, math.rad(90))
@@ -691,14 +691,7 @@ function Visuals:Update(dt)
 		if tr and tr.anchor and e.info and e.anim:TrackTime(now) > tr.anim.dur + 0.1 then
 			e.anim:Stop(now, 0.15)
 		end
-		-- подсветка рук: тянется к шее — жёлтым, держит захват — цветом своего угла
-		local glow = nil
-		if tr and (tr.name == "Reach" or tr.name == "Snap") and e.anim:TrackTime(now) < 0.3 then
-			glow = Color3.fromRGB(255, 220, 70)
-		elseif (e.model:GetAttribute("Grip") or "") ~= "" then
-			glow = (e.model:GetAttribute("Corner") == "A") and Config.Colors.AnkleA or Config.Colors.AnkleB
-		end
-		self:SetGlow(e, glow)
+		-- руки больше не подсвечиваются: хват видно по позе, а хваты подписаны в интерфейсе
 	end
 	for _, e in ipairs(entries) do
 		local oppE = e.oppModel and self.ws[e.oppModel] or nil

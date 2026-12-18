@@ -100,6 +100,32 @@ function Controller:PredictHand(oppModel)
 	return "Reach"
 end
 
+-- Какой проход выйдет (то же правило, что на сервере: хват + движение вбок)
+function Controller:PredictShot()
+	local lateral = 0
+	local _, oppRoot = self:Opponent()
+	if oppRoot and self.root then
+		local to = flat(oppRoot.Position - self.root.Position)
+		if to.Magnitude > 0.01 then
+			lateral = self.vel:Dot(to.Unit:Cross(Vector3.yAxis))
+		end
+	end
+	return Context.PickShot(self.char and self.char:GetAttribute("Grip") or "", lateral)
+end
+
+-- Какой проход сейчас идёт на меня (по анимации соперника)
+function Controller:OppShot()
+	local oppModel = self:Opponent()
+	if not oppModel then
+		return nil
+	end
+	local name = self.visuals:TrackName(oppModel)
+	if name and Moves.Shots[name] then
+		return name
+	end
+	return nil
+end
+
 -- Нажатие/отпускание кнопки-слота
 function Controller:Slot(slot, down)
 	if not self:Active() then
@@ -118,24 +144,14 @@ function Controller:Slot(slot, down)
 		InputRemote:FireServer("P", slot, now)
 		return
 	end
-	local shotName = Context.ShotSlot[slot]
-	-- финт / смена прохода во время смены уровня
+	-- финт во время смены уровня: ещё раз A (или H)
 	if self.shot and now <= self.shot.t0 + self.shot.windup + Moves.FakeGrace then
-		if shotName == self.shot.name or slot == "H" then
+		if slot == "A" or slot == "H" then
 			self.shot = nil
 			local d = Moves.Actions.Fake
 			self.busyUntil = now + d.busy
 			self.lockUntil = now + d.lockMove
 			self.visuals:PlayLocal(self.char, "Fake", now)
-			InputRemote:FireServer("P", slot, now)
-			return
-		elseif shotName then
-			local m = Moves.Shots[shotName]
-			local w = m.windup * 0.6
-			self.shot = { name = shotName, t0 = now, windup = w, contact = now + w + m.shoot, def = m }
-			self.busyUntil = self.shot.contact + 2
-			self.lockUntil = self.busyUntil
-			self.visuals:PlayLocal(self.char, shotName, now)
 			InputRemote:FireServer("P", slot, now)
 			return
 		end
@@ -151,7 +167,7 @@ end
 function Controller:DoPress(slot, now)
 	self.buffer = nil
 	local oppModel = self:Opponent()
-	local shotName = Context.ShotSlot[slot]
+	local shotName = (slot == "A") and self:PredictShot() or nil
 	local animName = nil
 	if shotName then
 		local m = Moves.Shots[shotName]
@@ -159,8 +175,9 @@ function Controller:DoPress(slot, now)
 		self.busyUntil = self.shot.contact + 2
 		self.lockUntil = self.busyUntil
 		animName = shotName
-	elseif slot == "D1" or slot == "D2" then
-		local name = (slot == "D1") and "Sprawl" or "Downblock"
+	elseif slot == "D" then
+		local os = self:OppShot()
+		local name = Context.PickDefense(os and Moves.Shots[os] or nil)
 		local d = Moves.Actions[name]
 		self.busyUntil = now + d.busy
 		self.lockUntil = now + d.lockMove

@@ -36,30 +36,42 @@ function Neutral.Install(Match)
 	--------------------------------------------------------------------------------------
 	-- Нажатия
 	--------------------------------------------------------------------------------------
+	-- Какой проход выйдет сейчас: по хвату и по движению вбок относительно соперника
+	function Match:PickShot(w, opp)
+		local lateral = 0
+		local ok, vel = pcall(function()
+			return w.root.AssemblyLinearVelocity
+		end)
+		if ok and typeof(vel) == "Vector3" and opp and opp.root then
+			local to = opp.root.Position - w.root.Position
+			to = Vector3.new(to.X, 0, to.Z)
+			if to.Magnitude > 0.01 then
+				local right = to.Unit:Cross(Vector3.yAxis)
+				lateral = vel:Dot(right)
+			end
+		end
+		return Context.PickShot(w.grip, lateral)
+	end
+
 	function Match:NeutralPress(w, opp, slot, t)
-		local shotName = Context.ShotSlot[slot]
 		local sh = w.shot
 		if sh then
+			-- во время смены уровня: ещё раз A (или H) = финт
 			local inWindup = t <= sh.t0 + sh.windup + Moves.FakeGrace
-			if inWindup then
-				if shotName == sh.name or slot == "H" then
-					return self:FakeShot(w, opp, t)
-				elseif shotName then
-					return self:SwitchShot(w, opp, shotName, slot, t)
-				end
+			if inWindup and (slot == "A" or slot == "H") then
+				return self:FakeShot(w, opp, t)
 			end
 			return
 		end
 		if t < w.busyUntil - Config.Net.BusyTolerance then
-			-- защиту разрешаем чуть раньше (буфер), остальное — нет
 			return self:Reject(w, slot, "busy")
 		end
-		if shotName then
-			self:StartShot(w, opp, shotName, slot, t)
-		elseif slot == "D1" then
-			self:StartDefense(w, "Sprawl", slot, t)
-		elseif slot == "D2" then
-			self:StartDefense(w, "Downblock", slot, t)
+		if slot == "A" then
+			self:StartShot(w, opp, self:PickShot(w, opp), slot, t)
+		elseif slot == "D" then
+			-- защита подбирается под проход соперника (спрол / даунблок), решает тайминг
+			local def = Context.PickDefense(opp.shot and opp.shot.def or nil)
+			self:StartDefense(w, def, slot, t)
 		elseif slot == "H" then
 			self:HandAction(w, opp, t)
 		end

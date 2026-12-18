@@ -1,13 +1,24 @@
 <roblox version="4">
-  <Item class="ReplicatedStorage" referent="0">
+  <Item class="Lighting" referent="0">
+    <Properties>
+      <string name="Name">Lighting</string>
+      <float name="Brightness">1</float>
+      <float name="EnvironmentDiffuseScale">0.55</float>
+      <float name="EnvironmentSpecularScale">0.15</float>
+      <bool name="GlobalShadows">true</bool>
+      <float name="ShadowSoftness">0.35</float>
+      <token name="Technology">4</token>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="1">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
     </Properties>
-    <Item class="Folder" referent="1">
+    <Item class="Folder" referent="2">
       <Properties>
         <string name="Name">Shared</string>
       </Properties>
-      <Item class="ModuleScript" referent="2">
+      <Item class="ModuleScript" referent="3">
         <Properties>
           <string name="Name">Animator</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -139,7 +150,7 @@ return Animator
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="3">
+      <Item class="ModuleScript" referent="4">
         <Properties>
           <string name="Name">Anims</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -619,7 +630,7 @@ return Anims
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="4">
+      <Item class="ModuleScript" referent="5">
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -779,7 +790,7 @@ Config.Camera = {
 }
 
 -- Помощь новичку: подсветка начала прохода соперника кольцом на ковре
-Config.ShowTelegraph = true
+Config.ShowTelegraph = false
 -- Кольцо тайминга на нужной кнопке защиты, когда соперник проходит
 Config.ShowTimingRing = true
 
@@ -800,8 +811,8 @@ Config.Colors = {
 	AnkleB = Color3.fromRGB(30, 170, 60), -- зелёная лента
 	Shoe = Color3.fromRGB(25, 25, 28),
 	Headgear = Color3.fromRGB(20, 20, 22),
-	RefShirt = Color3.fromRGB(235, 235, 235),
-	RefStripe = Color3.fromRGB(20, 20, 20),
+	RefShirt = Color3.fromRGB(196, 196, 192),
+	RefStripe = Color3.fromRGB(52, 52, 56),
 	RefPants = Color3.fromRGB(28, 28, 32),
 }
 
@@ -809,33 +820,40 @@ return Config
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="5">
+      <Item class="ModuleScript" referent="6">
         <Properties>
           <string name="Name">Context</string>
           <string name="Source"><![CDATA[--!nonstrict
--- Контекстные кнопки. Кнопок всегда шесть, но что они делают — зависит от позиции.
--- Сервер по этой таблице понимает нажатие, а интерфейс по ней же подписывает кнопки,
--- поэтому надпись на кнопке = ровно то, что произойдёт.
+-- Управление «по флоу»: всего ТРИ кнопки, что они делают — решает ситуация.
 --
--- Слоты (клавиатура / телефон):
---   A1 = J (SINGLE)   A2 = K (DOUBLE)   A3 = L (HIGH C)
---   H  = E (HAND)     D1 = Space (SPRAWL, главное «удержание»)   D2 = F (BLOCK)
+--   A (атака)  — главный приём сейчас: проход / дожим / выход снизу / ломка сверху.
+--                 ТАП = рывок (сильнее в «окно»), ДЕРЖАТЬ = давить (драйв) там, где это есть.
+--   D (держать) — защита и контроль: спрол / база / мост / наезд. Почти всегда держится.
+--   H (руки)   — руки и второй приём: захват/отбив/снэп в стойке, тилт, sit-out, granby…
+--
+-- Игра сама выбирает технику по ситуации:
+--   * проход: держишь шею → high crotch, держишь запястье → single, идёшь вбок → single
+--     (под углом), иначе → double;
+--   * защита: под double/high crotch → спрол, под single → даунблок (вовремя нажми D);
+--   * в позициях кнопки подписаны тем, что произойдёт.
 --
 -- Запись слота: { a = "Действие" (нажатие), l = "НАДПИСЬ", hold = "Удержание",
---                 trig = секунд (действие срабатывает, если держать столько), k = вид прохода }
+--                 tap = "НАДПИСЬ ТАПА" (если у кнопки есть и тап, и удержание), k = вид прохода }
+-- У кнопки с тапом и удержанием в позициях действие срабатывает на КОРОТКИЙ тап (< TapMax),
+-- а долгое нажатие — только удержание.
 --
 -- Роли в позициях: o — атакующий/верхний (у кого контроль), d — защищающийся/нижний.
 
 local Context = {}
 
-Context.Slots = { "A1", "A2", "A3", "H", "D1", "D2" }
-Context.ShotSlot = { A1 = "SingleLeg", A2 = "DoubleLeg", A3 = "HighCrotch" }
-Context.SlotOfShot = { SingleLeg = "A1", DoubleLeg = "A2", HighCrotch = "A3" }
-Context.Keys = { A1 = "J", A2 = "K", A3 = "L", H = "E", D1 = "Space", D2 = "F" }
+Context.Slots = { "A", "D", "H" }
+Context.Keys = { A = "J", D = "Space", H = "E" }
+Context.TapMax = 0.22
 
 local SHORT = { SingleLeg = "SINGLE", DoubleLeg = "DOUBLE", HighCrotch = "HIGH C" }
+Context.ShotShort = SHORT
 
--- Названия позиций для баннера
+-- Названия позиций
 Context.StateName = {
 	Neutral = "NEUTRAL",
 	Leg = "LEG ATTACK",
@@ -855,14 +873,43 @@ function Context.Sway(t, seed)
 	return 0.75 * math.sin(t * 3.9 + seed) + 0.25 * math.sin(t * 8.7 + seed * 2.3)
 end
 
--- info: { sub = поза нижнего, kind = вид прохода, grip, oppGrip, oppReaching, oppSnapping }
+-- Какой проход получится (одинаково на сервере и в предсказании клиента).
+-- lateral — скорость вбок относительно соперника (студ/с).
+function Context.PickShot(grip, lateral)
+	if grip == "Collar" then
+		return "HighCrotch"
+	elseif grip == "Wrist" then
+		return "SingleLeg"
+	elseif math.abs(lateral or 0) > 2.5 then
+		return "SingleLeg"
+	end
+	return "DoubleLeg"
+end
+
+-- Какая защита нужна против прохода (у которой окно шире)
+function Context.PickDefense(shotDef)
+	if not shotDef then
+		return "Sprawl"
+	end
+	local best, size = "Sprawl", -1
+	for name, win in pairs(shotDef.defense) do
+		if win.early - win.late > size then
+			best, size = name, win.early - win.late
+		end
+	end
+	return best
+end
+
+-- Следующая проводка при «связке» в позиции ноги
+Context.ChainNext = { SingleLeg = "DoubleLeg", DoubleLeg = "SingleLeg", HighCrotch = "DoubleLeg" }
+
+-- info: { sub, kind, grip, oppGrip, oppReaching, oppSnapping, shot (какой проход выйдет),
+--         oppShot (какой проход идёт на тебя), cradle (окно колыбели открыто) }
 function Context.Get(state, role, info)
 	info = info or {}
 	local s = {}
 	if state == "Neutral" then
-		s.A1 = { a = "SingleLeg", l = "SINGLE", hold = "Drive" }
-		s.A2 = { a = "DoubleLeg", l = "DOUBLE", hold = "Drive" }
-		s.A3 = { a = "HighCrotch", l = "HIGH C", hold = "Drive" }
+		s.A = { a = "Shoot", l = SHORT[info.shot or "DoubleLeg"], hold = "Drive" }
 		local hl = "TIE UP"
 		if info.oppSnapping then
 			hl = "CLEAR"
@@ -878,115 +925,139 @@ function Context.Get(state, role, info)
 			hl = "WRIST"
 		end
 		s.H = { a = "Hand", l = hl }
-		s.D1 = { a = "Sprawl", l = "SPRAWL", hold = "SprawlHold" }
-		s.D2 = { a = "Downblock", l = "BLOCK", hold = "BlockHold" }
+		local dl = "SPRAWL"
+		if info.oppShot == "SingleLeg" then
+			dl = "BLOCK"
+		end
+		s.D = { a = "Defend", l = dl, hold = "DefHold" }
 	elseif state == "Leg" then
 		if role == "o" then
-			for slot, shot in pairs(Context.ShotSlot) do
-				if shot == info.kind then
-					s[slot] = { hold = "Drive", l = "DRIVE" }
-				else
-					s[slot] = { a = "Chain", l = "→" .. SHORT[shot], k = shot }
-				end
-			end
+			s.A = { hold = "Drive", l = "DRIVE", a = "Chain", tap = "FINISH", k = Context.ChainNext[info.kind or "DoubleLeg"] }
 		else
-			s.D1 = { hold = "HipsBack", l = "HIPS BACK" }
-			s.D2 = { a = "Whizzer", l = "WHIZZER" }
+			s.D = { hold = "HipsBack", l = "HIPS BACK" }
+			s.A = { a = "Whizzer", l = "WHIZZER" }
 		end
 	elseif state == "Front" then
 		if role == "o" then
-			s.D1 = { hold = "Pressure", l = "SPRAWL ON" }
-			s.H = { a = "SpinBehind", l = "GO BEHIND" }
-			s.D2 = { a = "Release", l = "LET GO" }
+			s.D = { hold = "Pressure", l = "SPRAWL ON" }
+			s.A = { a = "SpinBehind", l = "GO BEHIND" }
+			s.H = { a = "Release", l = "LET GO" }
 		else
-			s.D1 = { hold = "HeadUp", l = "HEAD UP" }
+			s.D = { hold = "HeadUp", l = "HEAD UP" }
+			s.A = { a = "ReShot", l = "RE-SHOT", k = "DoubleLeg" }
 			s.H = { a = "ClearHead", l = "CLEAR HEAD" }
-			for slot, shot in pairs(Context.ShotSlot) do
-				s[slot] = { a = "ReShot", l = "RE-" .. SHORT[shot], k = shot }
-			end
 		end
 	elseif state == "Mat" then
 		local sub = info.sub or "Base"
 		if role == "o" then
-			s.A3 = { a = "Cradle", l = "CRADLE" }
-			s.H = { trig = 0.5, a = "Cut", l = "CUT (HOLD)" }
 			if sub == "Base" then
-				s.A1 = { a = "Breakdown", l = "BREAK DOWN" }
-				s.D1 = { hold = "Ride", l = "RIDE" }
-				s.D2 = { a = "Tilt", l = "TILT" }
+				s.D = { hold = "Ride", l = "RIDE" }
+				s.A = { a = "Breakdown", l = "BREAK DOWN" }
+				s.H = { a = "Tilt", l = "TILT" }
 			elseif sub == "Flat" then
-				s.A2 = { a = "HalfNelson", l = "HALF" }
-				s.D1 = { hold = "Ride", l = "RIDE" }
-				s.D2 = { a = "Tilt", l = "TILT" }
+				s.D = { hold = "Ride", l = "RIDE" }
+				s.A = { a = "HalfNelson", l = "HALF NELSON" }
+				s.H = { a = "Tilt", l = "TILT" }
 			elseif sub == "Up" then
-				s.D1 = { hold = "Lock", l = "LOCK HANDS" }
-				s.D2 = { a = "MatReturn", l = "MAT RETURN" }
-				s.A3 = nil
+				s.D = { hold = "Lock", l = "LOCK HANDS" }
+				s.A = { a = "MatReturn", l = "MAT RETURN" }
 			elseif sub == "Sit" then
-				s.A1 = { a = "Breakdown", l = "RE-CHOP" }
-				s.D1 = { hold = "Ride", l = "RIDE" }
+				s.D = { hold = "Ride", l = "RIDE" }
+				s.A = { a = "Breakdown", l = "RE-CHOP" }
+			end
+			-- нога соперника «сложена» — колыбель прямо сейчас
+			if info.cradle and sub ~= "Up" then
+				s.A = { a = "Cradle", l = "CRADLE!" }
 			end
 		else
 			if sub == "Base" then
-				s.A1 = { a = "StandUp", l = "STAND UP" }
-				s.A2 = { a = "SitOut", l = "SIT-OUT" }
-				s.A3 = { a = "Switch", l = "SWITCH" }
-				s.H = { a = "HandControl", l = "HANDS" }
-				s.D1 = { hold = "Base", l = "BASE" }
-				s.D2 = { a = "Granby", l = "GRANBY" }
+				s.D = { hold = "Base", l = "BASE" }
+				s.A = { a = "StandUp", l = "STAND UP" }
+				s.H = { a = "SitOut", l = "SIT-OUT" }
 			elseif sub == "Flat" then
-				s.D1 = { hold = "BuildUp", l = "BUILD UP" }
-				s.H = { a = "HandControl", l = "HANDS" }
+				s.D = { hold = "BuildUp", l = "BUILD UP" }
+				s.A = { a = "HandControl", l = "FIGHT HANDS" }
 			elseif sub == "Up" then
-				s.H = { a = "CutHands", l = "CUT HANDS" }
-				s.D1 = { hold = "Post", l = "HIP OUT" }
-				s.D2 = { a = "Granby", l = "GRANBY" }
+				s.D = { hold = "Post", l = "HIP OUT" }
+				s.A = { a = "CutHands", l = "CUT HANDS" }
+				s.H = { a = "Granby", l = "GRANBY" }
 			elseif sub == "Sit" then
-				s.A2 = { a = "TurnIn", l = "TURN IN" }
-				s.A3 = { a = "Switch", l = "SWITCH" }
-				s.H = { a = "HandControl", l = "HANDS" }
-				s.D1 = { hold = "Base", l = "BASE" }
+				s.D = { hold = "Base", l = "BASE" }
+				s.A = { a = "TurnIn", l = "TURN IN" }
+				s.H = { a = "Switch", l = "SWITCH" }
 			end
 		end
 	elseif state == "Exposure" then
 		if role == "o" then
-			s.D1 = { hold = "Sink", l = "SINK IT" }
+			s.D = { hold = "Sink", l = "SINK IT" }
 		else
-			s.D1 = { hold = "Bridge", l = "BRIDGE" }
-			s.D2 = { a = "HipHeist", l = "HIP HEIST" }
+			s.D = { hold = "Bridge", l = "BRIDGE" }
+			s.A = { a = "HipHeist", l = "HIP HEIST" }
 		end
 	end
 	return s
 end
 
--- Понятная подпись позиции для баннера («что сейчас происходит и кто кого»)
+-- Шкала момента: что значат её концы именно сейчас (слева — твоя цель, справа — его)
+function Context.MeterGoals(state, role, info)
+	info = info or {}
+	local o, d
+	if state == "Leg" then
+		o, d = "TAKEDOWN", "SPRAWL OUT"
+	elseif state == "Front" then
+		o, d = "GO BEHIND", "HEAD OUT"
+	elseif state == "Mat" then
+		local sub = info.sub or "Base"
+		if sub == "Up" then
+			o, d = "MAT RETURN", "ESCAPE"
+		elseif sub == "Flat" then
+			o, d = "TURN HIM", "BUILD UP"
+		elseif sub == "Sit" then
+			o, d = "BREAK DOWN", "ESCAPE"
+		else
+			o, d = "BREAK DOWN", "GET UP"
+		end
+	elseif state == "Exposure" then
+		o, d = "PIN", "OFF BACK"
+	else
+		return nil, nil
+	end
+	if role == "o" then
+		return o, d
+	end
+	return d, o
+end
+
+-- Короткая подсказка «что делать сейчас» (одна строка)
 function Context.Banner(state, role, info)
 	info = info or {}
 	if state == "Leg" then
-		return role == "o" and ("YOU HAVE THE LEG — HOLD DRIVE") or ("HE HAS YOUR LEG — HIPS BACK!")
+		return role == "o" and "YOU HAVE HIS LEG" or "HE HAS YOUR LEG"
 	elseif state == "Front" then
-		return role == "o" and "YOU HAVE HIS HEAD — GO BEHIND" or "HE HAS YOUR HEAD — HEAD UP!"
+		return role == "o" and "YOU HAVE HIS HEAD" or "HE HAS YOUR HEAD"
 	elseif state == "Mat" then
 		local sub = info.sub or "Base"
 		if role == "o" then
-			if sub == "Flat" then
-				return "TOP · HE'S FLAT — TURN HIM (HALF)"
+			if info.cradle and sub ~= "Up" then
+				return "CRADLE CHANCE!"
+			elseif sub == "Flat" then
+				return "TOP · HE'S FLAT"
 			elseif sub == "Up" then
-				return "TOP · HE'S STANDING — MAT RETURN!"
+				return "TOP · HE'S STANDING"
 			end
-			return "TOP · RIDE & BREAK HIM DOWN"
+			return "TOP"
 		else
 			if sub == "Flat" then
-				return "BOTTOM · FLAT — BUILD UP!"
+				return "BOTTOM · FLAT"
 			elseif sub == "Up" then
-				return "BOTTOM · UP — CUT HANDS = ESCAPE"
+				return "BOTTOM · ON YOUR FEET"
 			elseif sub == "Sit" then
-				return "BOTTOM · SAT OUT — TURN IN / SWITCH"
+				return "BOTTOM · SAT OUT"
 			end
-			return "BOTTOM · GET OUT: STAND UP / SIT-OUT / SWITCH"
+			return "BOTTOM"
 		end
 	elseif state == "Exposure" then
-		return role == "o" and "HE'S ON HIS BACK — SINK IT!" or "ON YOUR BACK — BRIDGE!"
+		return role == "o" and "HE'S ON HIS BACK" or "ON YOUR BACK!"
 	end
 	return Context.StateName[state] or ""
 end
@@ -995,7 +1066,7 @@ return Context
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="6">
+      <Item class="ModuleScript" referent="7">
         <Properties>
           <string name="Name">Moves</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -1134,7 +1205,7 @@ return Moves
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="7">
+      <Item class="ModuleScript" referent="8">
         <Properties>
           <string name="Name">Net</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -1171,7 +1242,7 @@ return Net
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="8">
+      <Item class="ModuleScript" referent="9">
         <Properties>
           <string name="Name">Pose</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -1388,7 +1459,7 @@ return Pose
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="9">
+      <Item class="ModuleScript" referent="10">
         <Properties>
           <string name="Name">Rig</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -1570,7 +1641,7 @@ function Rig.Build(name, palette)
 	for _, d in ipairs(Rig.Details) do
 		local p = mk(d[1], d[3], d[5])
 		if d[5] == "Eye" then
-			p.Material = Enum.Material.Neon
+			p.Material = Enum.Material.SmoothPlastic
 		end
 	end
 	model.PrimaryPart = parts.Pelvis
@@ -1659,7 +1730,7 @@ return Rig
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="11">
         <Properties>
           <string name="Name">Stances</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -2054,24 +2125,42 @@ return Stances
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="11">
+  <Item class="ServerScriptService" referent="12">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="12">
+    <Item class="Folder" referent="13">
       <Properties>
         <string name="Name">Server</string>
       </Properties>
-      <Item class="ModuleScript" referent="13">
+      <Item class="ModuleScript" referent="14">
         <Properties>
           <string name="Name">Arena</string>
           <string name="Source"><![CDATA[--!nonstrict
--- Школьный спортзал и ковры (всё строится кодом — никаких ассетов).
+-- Школьный спортзал и ковры. Строится кодом, но с упором на естественность, а не на детали:
+-- матовые материалы, тёплый свет сверху с мягкими тенями, деревянные трибуны, маты на стенах,
+-- фермы под потолком. Никакого неона и «светящихся» поверхностей.
+--
+-- Свои модели (например, трибуны/зал из Creator Store): положи в Workspace модель или папку
+-- с именем "GymDecor" — тогда стены, трибуны и потолок отсюда строиться не будут, останутся
+-- только пол и ковры (ковры должны оставаться нашими: на них завязана разметка и логика).
 local Lighting = game:GetService("Lighting")
 
 local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"))
 
 local Arena = {}
+local V = Vector3.new
+local RGB = Color3.fromRGB
+
+local function material(name, fallback)
+	local ok, m = pcall(function()
+		return Enum.Material[name]
+	end)
+	return ok and m or fallback
+end
+
+local VINYL = material("Rubber", Enum.Material.SmoothPlastic) -- ковёр: матовый винил
+local PAD = material("Leather", Enum.Material.Fabric) -- маты на стенах
 
 local function part(props)
 	local p = Instance.new("Part")
@@ -2079,6 +2168,7 @@ local function part(props)
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Material = Enum.Material.SmoothPlastic
+	p.CastShadow = true
 	for k, v in pairs(props) do
 		if k ~= "Parent" then
 			p[k] = v
@@ -2093,12 +2183,14 @@ local function disk(parent, center, diameter, y, color, name)
 	return part({
 		Name = name or "Disk",
 		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.04, diameter, diameter),
-		CFrame = CFrame.new(center + Vector3.new(0, y, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Size = V(0.02, diameter, diameter),
+		CFrame = CFrame.new(center + V(0, y, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 		Color = color,
+		Material = VINYL,
 		CanCollide = false,
 		CanQuery = false,
 		CanTouch = false,
+		CastShadow = false,
 		Parent = parent,
 	})
 end
@@ -2115,8 +2207,9 @@ local function label(parentPart, face, text, color, font)
 	t.BackgroundTransparency = 1
 	t.Text = text
 	t.TextScaled = true
-	t.Font = font or Enum.Font.GothamBlack
+	t.Font = font or Enum.Font.GothamBold
 	t.TextColor3 = color
+	t.TextTransparency = 0.1
 	t.Parent = sg
 	return t
 end
@@ -2130,63 +2223,198 @@ local function buildMat(parent, center, index, schoolName, matColor, accent)
 	local topY = M.Thickness
 	part({
 		Name = "Base",
-		Size = Vector3.new(M.Size, M.Thickness, M.Size),
-		CFrame = CFrame.new(center + Vector3.new(0, M.Thickness / 2, 0)),
+		Size = V(M.Size, M.Thickness, M.Size),
+		CFrame = CFrame.new(center + V(0, M.Thickness / 2, 0)),
 		Color = matColor,
-		Material = Enum.Material.Plastic,
+		Material = VINYL,
 		Parent = model,
 	})
 	local c = center
-	-- граница 28 футов (белая линия)
-	disk(model, c, M.CircleDiameter + 0.35, topY + 0.02, Color3.fromRGB(245, 245, 245), "Boundary")
-	disk(model, c, M.CircleDiameter, topY + 0.04, matColor, "Inner")
-	-- «зона предупреждения» у края — чуть темнее
-	disk(model, c, M.CircleDiameter - 0.05, topY + 0.045, matColor:Lerp(Color3.new(0, 0, 0), 0.12), "Warn")
-	disk(model, c, M.CircleDiameter - 3.2, topY + 0.05, matColor, "InnerArea")
-	-- центральный круг 10 футов
-	disk(model, c, M.CenterCircle + 0.3, topY + 0.06, Color3.fromRGB(245, 245, 245), "CenterLine")
-	disk(model, c, M.CenterCircle, topY + 0.07, accent, "Center")
-	-- стартовые линии: зелёная и красная, 3 фута, в 1 футе друг от друга
-	part({
-		Name = "StartGreen",
-		Size = Vector3.new(3, 0.04, 0.16),
-		CFrame = CFrame.new(c + Vector3.new(0, topY + 0.09, -0.5)),
-		Color = Color3.fromRGB(30, 170, 60),
-		CanCollide = false, CanQuery = false, CanTouch = false,
-		Material = Enum.Material.Neon,
-		Parent = model,
-	})
-	part({
-		Name = "StartRed",
-		Size = Vector3.new(3, 0.04, 0.16),
-		CFrame = CFrame.new(c + Vector3.new(0, topY + 0.09, 0.5)),
-		Color = Color3.fromRGB(220, 30, 30),
-		CanCollide = false, CanQuery = false, CanTouch = false,
-		Material = Enum.Material.Neon,
-		Parent = model,
-	})
-	-- логотип школы по углам ковра
-	for i, off in ipairs({ Vector3.new(-15.5, 0, -15.5), Vector3.new(15.5, 0, 15.5) }) do
-		local logo = part({
-			Name = "Logo" .. i,
-			Size = Vector3.new(9, 0.02, 3),
-			CFrame = CFrame.new(c + off + Vector3.new(0, topY + 0.02, 0)) * CFrame.Angles(0, math.rad(i == 1 and 45 or -135), 0),
-			Transparency = 1,
-			CanCollide = false, CanQuery = false, CanTouch = false,
+	local white = RGB(232, 230, 224)
+	-- граница 28 футов и центральный круг 10 футов — тонкие белые линии, как на настоящем ковре
+	disk(model, c, M.CircleDiameter + 0.34, topY + 0.01, white, "Boundary")
+	disk(model, c, M.CircleDiameter, topY + 0.02, matColor, "Inner")
+	disk(model, c, M.CenterCircle + 0.22, topY + 0.03, white, "CenterLine")
+	disk(model, c, M.CenterCircle, topY + 0.04, matColor, "Center")
+	-- стартовые линии: зелёная и красная
+	for _, d in ipairs({ { "StartGreen", -0.5, RGB(40, 140, 60) }, { "StartRed", 0.5, RGB(178, 40, 36) } }) do
+		part({
+			Name = d[1],
+			Size = V(3, 0.02, 0.16),
+			CFrame = CFrame.new(c + V(0, topY + 0.05, d[2])),
+			Color = d[3],
+			Material = VINYL,
+			CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
 			Parent = model,
 		})
-		label(logo, Enum.NormalId.Top, schoolName, accent)
 	end
-	-- столик секретаря
-	local tbl = part({
-		Name = "ScoreTable",
-		Size = Vector3.new(10, 3, 2.5),
-		CFrame = CFrame.new(c + Vector3.new(0, 1.5, M.Size / 2 + 4)),
-		Color = Color3.fromRGB(40, 40, 46),
+	-- логотип школы в углу (приглушённый, как напечатанный на виниле)
+	local logo = part({
+		Name = "Logo",
+		Size = V(8, 0.02, 2.4),
+		CFrame = CFrame.new(c + V(-15.5, topY + 0.02, -15.5)) * CFrame.Angles(0, math.rad(45), 0),
+		Transparency = 1,
+		CanCollide = false, CanQuery = false, CanTouch = false,
 		Parent = model,
 	})
-	label(tbl, Enum.NormalId.Front, "MAT " .. index, Color3.fromRGB(255, 255, 255))
-	return CFrame.new(c + Vector3.new(0, topY, 0))
+	label(logo, Enum.NormalId.Top, schoolName, accent:Lerp(matColor, 0.35))
+	-- столик секретаря: стол на ножках со скатертью
+	local tblPos = c + V(0, 0, M.Size / 2 + 4)
+	local top = part({
+		Name = "ScoreTable",
+		Size = V(9, 0.25, 2.6),
+		CFrame = CFrame.new(tblPos + V(0, 2.6, 0)),
+		Color = RGB(120, 92, 64),
+		Material = Enum.Material.Wood,
+		Parent = model,
+	})
+	local skirt = part({
+		Name = "Skirt",
+		Size = V(9, 2.3, 0.1),
+		CFrame = CFrame.new(tblPos + V(0, 1.4, -1.25)),
+		Color = RGB(40, 42, 50),
+		Material = Enum.Material.Fabric,
+		Parent = model,
+	})
+	label(skirt, Enum.NormalId.Front, "MAT " .. index, RGB(210, 210, 210))
+	local _ = top
+	return CFrame.new(c + V(0, topY, 0))
+end
+
+local function buildRoom(folder, width, depth, h)
+	-- стены: светлый крашеный блок + маты по низу
+	local wallColor = RGB(214, 208, 194)
+	local wallMat = Enum.Material.Concrete
+	local walls = {
+		{ "WallN", V(width, h, 2), CFrame.new(0, h / 2, -depth / 2) },
+		{ "WallS", V(width, h, 2), CFrame.new(0, h / 2, depth / 2) },
+		{ "WallW", V(2, h, depth), CFrame.new(-width / 2, h / 2, 0) },
+		{ "WallE", V(2, h, depth), CFrame.new(width / 2, h / 2, 0) },
+	}
+	for _, w in ipairs(walls) do
+		part({ Name = w[1], Size = w[2], CFrame = w[3], Color = wallColor, Material = wallMat, Parent = folder })
+	end
+	-- маты на стенах (синие, до 7 студов)
+	local padCol = RGB(38, 56, 92)
+	part({ Name = "PadN", Size = V(width - 4, 7, 0.5), CFrame = CFrame.new(0, 3.5, -depth / 2 + 1.25), Color = padCol, Material = PAD, Parent = folder })
+	part({ Name = "PadW", Size = V(0.5, 7, depth - 4), CFrame = CFrame.new(-width / 2 + 1.25, 3.5, 0), Color = padCol, Material = PAD, Parent = folder })
+	part({ Name = "PadE", Size = V(0.5, 7, depth - 4), CFrame = CFrame.new(width / 2 - 1.25, 3.5, 0), Color = padCol, Material = PAD, Parent = folder })
+	-- полоса школьного цвета над матами
+	part({ Name = "StripeN", Size = V(width - 4, 1.2, 0.3), CFrame = CFrame.new(0, 8.4, -depth / 2 + 1.1), Color = RGB(110, 32, 42), Material = wallMat, Parent = folder })
+
+	-- потолок и фермы
+	part({ Name = "Ceiling", Size = V(width, 1, depth), CFrame = CFrame.new(0, h + 0.5, 0), Color = RGB(58, 58, 62), Material = Enum.Material.Concrete, Parent = folder })
+	local trussCol = RGB(70, 72, 78)
+	for i = -2, 2 do
+		local z = i * (depth / 5)
+		part({ Name = "Truss", Size = V(width, 1.2, 0.6), CFrame = CFrame.new(0, h - 2.5, z), Color = trussCol, Material = Enum.Material.Metal, CastShadow = false, Parent = folder })
+		part({ Name = "TrussTop", Size = V(width, 0.5, 0.6), CFrame = CFrame.new(0, h - 0.4, z), Color = trussCol, Material = Enum.Material.Metal, CastShadow = false, Parent = folder })
+	end
+
+	-- баннер школы (ткань)
+	local banner = part({
+		Name = "Banner",
+		Size = V(34, 6, 0.15),
+		CFrame = CFrame.new(0, 20, -depth / 2 + 1.1),
+		Color = RGB(110, 32, 42),
+		Material = Enum.Material.Fabric,
+		Parent = folder,
+	})
+	label(banner, Enum.NormalId.Back, "WOLVES WRESTLING", RGB(226, 190, 90))
+	label(banner, Enum.NormalId.Front, "WOLVES WRESTLING", RGB(226, 190, 90))
+
+	-- деревянные трибуны вдоль южной стены: подступенок + сиденье
+	local rows = 6
+	for row = 0, rows - 1 do
+		local y = 1.4 * (row + 1)
+		local z = depth / 2 - 26 + row * 3.2
+		part({
+			Name = "Riser" .. row,
+			Size = V(width - 24, y - 0.3, 3.2),
+			CFrame = CFrame.new(0, (y - 0.3) / 2, z),
+			Color = RGB(52, 52, 56),
+			Material = Enum.Material.Metal,
+			Parent = folder,
+		})
+		part({
+			Name = "Seat" .. row,
+			Size = V(width - 24, 0.3, 1.4),
+			CFrame = CFrame.new(0, y - 0.15, z - 0.8),
+			Color = RGB(184, 140, 92),
+			Material = Enum.Material.WoodPlanks,
+			Parent = folder,
+		})
+	end
+end
+
+local function buildLights(folder, width, depth, h)
+	-- светильники «хай-бэй»: тёмный корпус, небольшой рассеиватель, свет вниз с тенями
+	for i = -2, 2 do
+		for j = -1, 1 do
+			local pos = V(i * (width / 5), h - 4, j * 30 - 6)
+			part({
+				Name = "LampHousing",
+				Shape = Enum.PartType.Cylinder,
+				Size = V(1.2, 2.6, 2.6),
+				CFrame = CFrame.new(pos + V(0, 0.6, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = RGB(60, 62, 66),
+				Material = Enum.Material.Metal,
+				CanCollide = false,
+				CastShadow = false,
+				Parent = folder,
+			})
+			local diffuser = part({
+				Name = "Lamp",
+				Shape = Enum.PartType.Cylinder,
+				Size = V(0.1, 2.2, 2.2),
+				CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = RGB(255, 246, 228),
+				Material = Enum.Material.SmoothPlastic,
+				CanCollide = false,
+				CastShadow = false,
+				Parent = folder,
+			})
+			local l = Instance.new("SpotLight")
+			l.Face = Enum.NormalId.Left -- у цилиндра «на боку» левая грань смотрит вниз
+			l.Brightness = 2.2
+			l.Range = 52
+			l.Angle = 110
+			l.Shadows = (j == 0) -- тени только от ламп над коврами (дёшево для телефона)
+			l.Color = RGB(255, 241, 220)
+			l.Parent = diffuser
+		end
+	end
+end
+
+local function setupLighting()
+	-- естественный тёплый свет зала, мягкие тени, без пересвета и «сияния»
+	Lighting.ClockTime = 13
+	Lighting.Brightness = 1
+	Lighting.Ambient = RGB(74, 72, 70)
+	Lighting.OutdoorAmbient = RGB(92, 90, 88)
+	Lighting.EnvironmentDiffuseScale = 0.55
+	Lighting.EnvironmentSpecularScale = 0.15
+	Lighting.GlobalShadows = true
+	Lighting.ShadowSoftness = 0.35
+	Lighting.ExposureCompensation = 0.15
+	for _, c in ipairs(Lighting:GetChildren()) do
+		if c:IsA("BloomEffect") or c:IsA("SunRaysEffect") or c:IsA("ColorCorrectionEffect") or c:IsA("DepthOfFieldEffect") then
+			c:Destroy()
+		end
+	end
+	local cc = Instance.new("ColorCorrectionEffect")
+	cc.Name = "GymGrade"
+	cc.Saturation = -0.1
+	cc.Contrast = 0.06
+	cc.Brightness = 0
+	cc.TintColor = RGB(255, 249, 240)
+	cc.Parent = Lighting
+	local bloom = Instance.new("BloomEffect")
+	bloom.Name = "SoftBloom"
+	bloom.Intensity = 0.12
+	bloom.Size = 20
+	bloom.Threshold = 2.2
+	bloom.Parent = Lighting
 end
 
 function Arena.Build(matCount)
@@ -2197,92 +2425,36 @@ function Arena.Build(matCount)
 	local spacing = Config.Mat.Size + 8
 	local width = spacing * matCount + 30
 	local depth = 110
+	local h = 40
 
-	-- пол (паркет)
+	-- пол (кленовый паркет)
 	part({
 		Name = "Floor",
-		Size = Vector3.new(width, 2, depth),
+		Size = V(width, 2, depth),
 		CFrame = CFrame.new(0, -1, 0),
-		Color = Color3.fromRGB(196, 150, 96),
+		Color = RGB(198, 160, 112),
 		Material = Enum.Material.WoodPlanks,
 		Parent = folder,
 	})
-	-- стены
-	local wallColor = Color3.fromRGB(225, 222, 212)
-	local h = 40
-	part({ Name = "WallN", Size = Vector3.new(width, h, 2), CFrame = CFrame.new(0, h / 2, -depth / 2), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
-	part({ Name = "WallS", Size = Vector3.new(width, h, 2), CFrame = CFrame.new(0, h / 2, depth / 2), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
-	part({ Name = "WallW", Size = Vector3.new(2, h, depth), CFrame = CFrame.new(-width / 2, h / 2, 0), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
-	part({ Name = "WallE", Size = Vector3.new(2, h, depth), CFrame = CFrame.new(width / 2, h / 2, 0), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
-	part({ Name = "Ceiling", Size = Vector3.new(width, 1, depth), CFrame = CFrame.new(0, h + 0.5, 0), Color = Color3.fromRGB(70, 70, 78), Parent = folder })
 
-	-- полоса школьных цветов на стенах
-	part({ Name = "StripeN", Size = Vector3.new(width, 3, 0.4), CFrame = CFrame.new(0, 9, -depth / 2 + 1.2), Color = Color3.fromRGB(122, 28, 44), Parent = folder })
-
-	-- баннер
-	local banner = part({
-		Name = "Banner",
-		Size = Vector3.new(60, 8, 0.3),
-		CFrame = CFrame.new(0, 24, -depth / 2 + 1.2),
-		Color = Color3.fromRGB(122, 28, 44),
-		Parent = folder,
-	})
-	label(banner, Enum.NormalId.Back, "WOLVES WRESTLING", Color3.fromRGB(250, 205, 60))
-	label(banner, Enum.NormalId.Front, "WOLVES WRESTLING", Color3.fromRGB(250, 205, 60))
-
-	-- трибуны (ступени) вдоль южной стены
-	for row = 0, 5 do
-		part({
-			Name = "Bleacher" .. row,
-			Size = Vector3.new(width - 20, 1.6 * (row + 1), 4),
-			CFrame = CFrame.new(0, 0.8 * (row + 1), depth / 2 - 26 + row * 4),
-			Color = row % 2 == 0 and Color3.fromRGB(150, 150, 158) or Color3.fromRGB(120, 120, 128),
-			Material = Enum.Material.DiamondPlate,
-			Parent = folder,
-		})
+	local customDecor = workspace:FindFirstChild("GymDecor")
+	if not customDecor then
+		buildRoom(folder, width, depth, h)
+		buildLights(folder, width, depth, h)
 	end
-
-	-- светильники
-	for i = -2, 2 do
-		for j = -1, 1 do
-			local lamp = part({
-				Name = "Lamp",
-				Size = Vector3.new(6, 0.5, 6),
-				CFrame = CFrame.new(i * (width / 5), h - 1, j * 30),
-				Color = Color3.fromRGB(255, 250, 235),
-				Material = Enum.Material.Neon,
-				CanCollide = false,
-				Parent = folder,
-			})
-			local l = Instance.new("SurfaceLight")
-			l.Face = Enum.NormalId.Bottom
-			l.Brightness = 1.4
-			l.Range = 60
-			l.Angle = 120
-			l.Color = Color3.fromRGB(255, 246, 228)
-			l.Parent = lamp
-		end
-	end
-
-	Lighting.ClockTime = 14
-	Lighting.Brightness = 1.5
-	Lighting.Ambient = Color3.fromRGB(110, 106, 100)
-	Lighting.OutdoorAmbient = Color3.fromRGB(130, 128, 122)
-	Lighting.EnvironmentDiffuseScale = 0.4
-	Lighting.EnvironmentSpecularScale = 0.2
-	Lighting.GlobalShadows = true
+	setupLighting()
 
 	local mats = {}
 	local schools = {
-		{ "WOLVES", Color3.fromRGB(122, 28, 44), Color3.fromRGB(250, 205, 60) },
-		{ "TIGERS", Color3.fromRGB(26, 46, 110), Color3.fromRGB(245, 140, 30) },
-		{ "EAGLES", Color3.fromRGB(28, 90, 52), Color3.fromRGB(240, 240, 240) },
-		{ "RAMS", Color3.fromRGB(60, 60, 66), Color3.fromRGB(230, 40, 40) },
+		{ "WOLVES", RGB(104, 30, 40), RGB(226, 190, 90) },
+		{ "TIGERS", RGB(30, 44, 88), RGB(220, 140, 50) },
+		{ "EAGLES", RGB(30, 72, 48), RGB(225, 225, 220) },
+		{ "RAMS", RGB(46, 46, 50), RGB(200, 60, 50) },
 	}
 	local startX = -spacing * (matCount - 1) / 2
 	for i = 1, matCount do
 		local s = schools[(i - 1) % #schools + 1]
-		local center = Vector3.new(startX + (i - 1) * spacing, 0, -8)
+		local center = V(startX + (i - 1) * spacing, 0, -8)
 		mats[i] = buildMat(folder, center, i, s[1], s[2], s[3])
 	end
 
@@ -2295,7 +2467,7 @@ return Arena
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="14">
+      <Item class="ModuleScript" referent="15">
         <Properties>
           <string name="Name">BotAI</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -2387,16 +2559,13 @@ function BotAI:OnOpponentShot(shot)
 			best, size = name, win.early - win.late
 		end
 	end
-	local name = best
-	if math.random() > L.correct then
-		name = (best == "Sprawl") and "Downblock" or "Sprawl"
-	end
-	local win = m.defense[name]
+	-- защиту сервер подберёт сам (как у игрока); у бота решает только тайминг
+	local win = m.defense[best]
 	local center = (win.perfect[1] + win.perfect[2]) / 2
-	local jitter = (1 - L.correct) * 0.16
+	local jitter = (1 - L.correct) * 0.22
 	local pressAt = shot.contact - center + rnd(-jitter, jitter)
 	pressAt = math.max(pressAt, shot.t0 + L.react)
-	local slot = (name == "Sprawl") and "D1" or "D2"
+	local slot = "D"
 	-- сильный бот держит защиту, если проход «дожимают»
 	self:Tap(pressAt, slot, math.random() < L.hold and 0.9 or 0.08)
 end
@@ -2407,7 +2576,7 @@ function BotAI:OnOpponentFake()
 	if math.random() > L.bite then
 		local keep = {}
 		for _, p in ipairs(self.pending) do
-			if not (p.slot == "D1" or p.slot == "D2") then
+			if p.slot ~= "D" then
 				table.insert(keep, p)
 			end
 		end
@@ -2552,8 +2721,7 @@ function BotAI:Battle(t)
 				end
 			else
 				if timed and st.m < 0.65 and math.random() < 0.5 then
-					local kinds = { "A1", "A2", "A3" }
-					self:Tap(t, kinds[math.random(3)])
+					tap("ReShot")
 				elseif math.random() < 0.3 then
 					tap("ClearHead")
 				end
@@ -2639,6 +2807,10 @@ function BotAI:Update(dt, t)
 		while self.pending[1] and self.pending[1].t <= t do
 			local p = table.remove(self.pending, 1)
 			if p.down then
+				if w.held[p.slot] then
+					-- кнопку держали: короткий «перехват» для тапа
+					match:ReleaseSlot(w, p.slot, p.t)
+				end
 				match:Press(w, p.slot, p.t)
 			else
 				match:ReleaseSlot(w, p.slot, p.t)
@@ -2731,7 +2903,7 @@ function BotAI:Update(dt, t)
 			local oppVulnerable = (opp.action == "Whiff" or opp.action == "Stunned" or opp.action == "Snapped"
 				or (opp.bitUntil or 0) > t) and t < opp.busyUntil - 0.15
 			local function shoot(s)
-				local slot = Context.SlotOfShot[s]
+				local slot = "A"
 				-- финт: тап, потом ещё раз та же кнопка во время смены уровня
 				if math.random() < L.fake then
 					self:Tap(t, slot, 0.05)
@@ -2781,7 +2953,7 @@ return BotAI
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="15">
+      <Item class="ModuleScript" referent="16">
         <Properties>
           <string name="Name">CharacterFactory</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -2862,7 +3034,7 @@ return CharacterFactory
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="16">
+      <Item class="Script" referent="17">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -2988,7 +3160,7 @@ end
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -3322,6 +3494,7 @@ function Match:Publish(force)
 	f:SetAttribute("Meter", math.floor((st.m or 0.5) * 1000 + 0.5) / 1000)
 	f:SetAttribute("Seed", st.seed or 0)
 	f:SetAttribute("NfT0", st.nfT0 or 0)
+	f:SetAttribute("CradleUntil", st.cradleUntil or 0)
 	f:SetAttribute("Period", self.period)
 	f:SetAttribute("Overtime", self.overtime)
 	f:SetAttribute("ClockLeft", math.max(0, self.clockLeft))
@@ -3457,7 +3630,7 @@ function Match:Stamp(stamp)
 	return t0
 end
 
-local VALID_SLOT = { A1 = true, A2 = true, A3 = true, H = true, D1 = true, D2 = true }
+local VALID_SLOT = { A = true, D = true, H = true }
 
 function Match:HandleInput(w, kind, a, b)
 	if kind == "BotLevel" then
@@ -3492,7 +3665,8 @@ end
 
 function Match:SlotEntry(w, slot)
 	local role = self:RoleOf(w)
-	local ctx = Context.Get(self.state, role, { sub = self.st.sub, kind = self.st.kind })
+	local st = self.st
+	local ctx = Context.Get(self.state, role, { sub = st.sub, kind = st.kind, cradle = now() < (st.cradleUntil or 0) })
 	return ctx[slot]
 end
 
@@ -3510,7 +3684,11 @@ function Match:Press(w, slot, t)
 		self:NeutralPress(w, opp, slot, t)
 	elseif self.state == "Leg" or self.state == "Front" or self.state == "Mat" or self.state == "Exposure" then
 		local e = self:SlotEntry(w, slot)
-		if e and e.a and not e.trig then
+		if e and e.a and e.hold then
+			-- у кнопки и тап, и удержание: действие сработает на коротком тапе (при отпускании)
+			w.tapEntry = w.tapEntry or {}
+			w.tapEntry[slot] = e
+		elseif e and e.a and not e.trig then
 			self:BattleAction(w, e, t)
 		elseif not e then
 			self:Reject(w, slot)
@@ -3522,8 +3700,17 @@ function Match:ReleaseSlot(w, slot, t)
 	if not w.held[slot] then
 		return
 	end
+	local pressedAt = w.held[slot]
 	w.held[slot] = nil
 	w.trigDone[slot] = nil
+	local te = w.tapEntry and w.tapEntry[slot]
+	if te then
+		w.tapEntry[slot] = nil
+		local cur = ACTIVE_STATES[self.state] and self.state ~= "Neutral" and self:SlotEntry(w, slot)
+		if cur and cur.a == te.a and t - pressedAt <= Context.TapMax then
+			self:BattleAction(w, cur, t)
+		end
+	end
 	if self.state == "Neutral" then
 		local opp = self:Other(w)
 		if opp then
@@ -3533,7 +3720,7 @@ function Match:ReleaseSlot(w, slot, t)
 end
 
 -- Какое удержание сейчас активно у борца (по зажатым слотам и текущей позиции)
-local HOLD_ORDER = { "D1", "A1", "A2", "A3", "D2", "H" }
+local HOLD_ORDER = { "D", "A", "H" }
 function Match:CurrentHold(w)
 	if self.state == "Neutral" then
 		if w.defense and w.held[w.defense.slot] then
@@ -4022,7 +4209,7 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">Neutral</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -4063,30 +4250,42 @@ function Neutral.Install(Match)
 	--------------------------------------------------------------------------------------
 	-- Нажатия
 	--------------------------------------------------------------------------------------
+	-- Какой проход выйдет сейчас: по хвату и по движению вбок относительно соперника
+	function Match:PickShot(w, opp)
+		local lateral = 0
+		local ok, vel = pcall(function()
+			return w.root.AssemblyLinearVelocity
+		end)
+		if ok and typeof(vel) == "Vector3" and opp and opp.root then
+			local to = opp.root.Position - w.root.Position
+			to = Vector3.new(to.X, 0, to.Z)
+			if to.Magnitude > 0.01 then
+				local right = to.Unit:Cross(Vector3.yAxis)
+				lateral = vel:Dot(right)
+			end
+		end
+		return Context.PickShot(w.grip, lateral)
+	end
+
 	function Match:NeutralPress(w, opp, slot, t)
-		local shotName = Context.ShotSlot[slot]
 		local sh = w.shot
 		if sh then
+			-- во время смены уровня: ещё раз A (или H) = финт
 			local inWindup = t <= sh.t0 + sh.windup + Moves.FakeGrace
-			if inWindup then
-				if shotName == sh.name or slot == "H" then
-					return self:FakeShot(w, opp, t)
-				elseif shotName then
-					return self:SwitchShot(w, opp, shotName, slot, t)
-				end
+			if inWindup and (slot == "A" or slot == "H") then
+				return self:FakeShot(w, opp, t)
 			end
 			return
 		end
 		if t < w.busyUntil - Config.Net.BusyTolerance then
-			-- защиту разрешаем чуть раньше (буфер), остальное — нет
 			return self:Reject(w, slot, "busy")
 		end
-		if shotName then
-			self:StartShot(w, opp, shotName, slot, t)
-		elseif slot == "D1" then
-			self:StartDefense(w, "Sprawl", slot, t)
-		elseif slot == "D2" then
-			self:StartDefense(w, "Downblock", slot, t)
+		if slot == "A" then
+			self:StartShot(w, opp, self:PickShot(w, opp), slot, t)
+		elseif slot == "D" then
+			-- защита подбирается под проход соперника (спрол / даунблок), решает тайминг
+			local def = Context.PickDefense(opp.shot and opp.shot.def or nil)
+			self:StartDefense(w, def, slot, t)
 		elseif slot == "H" then
 			self:HandAction(w, opp, t)
 		end
@@ -4503,7 +4702,7 @@ return Neutral
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Positions</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -5179,15 +5378,15 @@ return Positions
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="20">
+  <Item class="StarterPlayer" referent="21">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="21">
+    <Item class="StarterCharacterScripts" referent="22">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="22">
+      <Item class="LocalScript" referent="23">
         <Properties>
           <string name="Name">Animate</string>
           <string name="Source"><![CDATA[-- Пустой скрипт: заменяет стандартный Animate Roblox.
@@ -5196,15 +5395,15 @@ return Positions
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="23">
+    <Item class="StarterPlayerScripts" referent="24">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="24">
+      <Item class="Folder" referent="25">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="25">
+        <Item class="ModuleScript" referent="26">
           <Properties>
             <string name="Name">CameraRig</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -5541,13 +5740,35 @@ function CameraRig:Update(dt)
 	end
 	cam.CFrame = cf
 	cam.Focus = CFrame.new(self.focus)
+
+	-- судья не должен закрывать схватку: если он между камерой и борцами — делаем его прозрачным
+	local ref = self.visuals.referee
+	local id = char:GetAttribute("MatchId")
+	local rp = ref and ref:Position(id)
+	if rp then
+		local a0 = cf.Position
+		local seg = self.focus - a0
+		local len = seg.Magnitude
+		local fade = 0
+		if len > 0.1 then
+			local tt = math.clamp((rp + V(0, 2.5, 0) - a0):Dot(seg) / (len * len), 0, 1)
+			local closest = a0 + seg * tt
+			local off = (rp + V(0, 2.5, 0) - closest).Magnitude
+			if tt < 0.95 and off < 2.4 then
+				fade = 0.75
+			elseif (rp - a0).Magnitude < 4 then
+				fade = 0.6
+			end
+		end
+		ref:SetFade(id, fade)
+	end
 end
 
 return CameraRig
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="26">
+        <Item class="ModuleScript" referent="27">
           <Properties>
             <string name="Name">Controller</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -5652,6 +5873,32 @@ function Controller:PredictHand(oppModel)
 	return "Reach"
 end
 
+-- Какой проход выйдет (то же правило, что на сервере: хват + движение вбок)
+function Controller:PredictShot()
+	local lateral = 0
+	local _, oppRoot = self:Opponent()
+	if oppRoot and self.root then
+		local to = flat(oppRoot.Position - self.root.Position)
+		if to.Magnitude > 0.01 then
+			lateral = self.vel:Dot(to.Unit:Cross(Vector3.yAxis))
+		end
+	end
+	return Context.PickShot(self.char and self.char:GetAttribute("Grip") or "", lateral)
+end
+
+-- Какой проход сейчас идёт на меня (по анимации соперника)
+function Controller:OppShot()
+	local oppModel = self:Opponent()
+	if not oppModel then
+		return nil
+	end
+	local name = self.visuals:TrackName(oppModel)
+	if name and Moves.Shots[name] then
+		return name
+	end
+	return nil
+end
+
 -- Нажатие/отпускание кнопки-слота
 function Controller:Slot(slot, down)
 	if not self:Active() then
@@ -5670,24 +5917,14 @@ function Controller:Slot(slot, down)
 		InputRemote:FireServer("P", slot, now)
 		return
 	end
-	local shotName = Context.ShotSlot[slot]
-	-- финт / смена прохода во время смены уровня
+	-- финт во время смены уровня: ещё раз A (или H)
 	if self.shot and now <= self.shot.t0 + self.shot.windup + Moves.FakeGrace then
-		if shotName == self.shot.name or slot == "H" then
+		if slot == "A" or slot == "H" then
 			self.shot = nil
 			local d = Moves.Actions.Fake
 			self.busyUntil = now + d.busy
 			self.lockUntil = now + d.lockMove
 			self.visuals:PlayLocal(self.char, "Fake", now)
-			InputRemote:FireServer("P", slot, now)
-			return
-		elseif shotName then
-			local m = Moves.Shots[shotName]
-			local w = m.windup * 0.6
-			self.shot = { name = shotName, t0 = now, windup = w, contact = now + w + m.shoot, def = m }
-			self.busyUntil = self.shot.contact + 2
-			self.lockUntil = self.busyUntil
-			self.visuals:PlayLocal(self.char, shotName, now)
 			InputRemote:FireServer("P", slot, now)
 			return
 		end
@@ -5703,7 +5940,7 @@ end
 function Controller:DoPress(slot, now)
 	self.buffer = nil
 	local oppModel = self:Opponent()
-	local shotName = Context.ShotSlot[slot]
+	local shotName = (slot == "A") and self:PredictShot() or nil
 	local animName = nil
 	if shotName then
 		local m = Moves.Shots[shotName]
@@ -5711,8 +5948,9 @@ function Controller:DoPress(slot, now)
 		self.busyUntil = self.shot.contact + 2
 		self.lockUntil = self.busyUntil
 		animName = shotName
-	elseif slot == "D1" or slot == "D2" then
-		local name = (slot == "D1") and "Sprawl" or "Downblock"
+	elseif slot == "D" then
+		local os = self:OppShot()
+		local name = Context.PickDefense(os and Moves.Shots[os] or nil)
 		local d = Moves.Actions[name]
 		self.busyUntil = now + d.busy
 		self.lockUntil = now + d.lockMove
@@ -5926,18 +6164,17 @@ return Controller
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="27">
+        <Item class="ModuleScript" referent="28">
           <Properties>
             <string name="Name">HUD</string>
             <string name="Source"><![CDATA[--!nonstrict
--- Интерфейс.
---  * 6 контекстных кнопок (A1 A2 A3 H D1 D2): надпись = ровно то, что сделает кнопка сейчас,
---    метка HOLD — у кнопок, которые надо держать; «NOW!» — когда открыто окно для рывка.
---  * Кольцо тайминга на лучшей защите, когда соперник проходит.
---  * Баннер позиции («HE HAS YOUR LEG — HIPS BACK!»), шкала борьбы с маятником окна.
---  * Табло: очки, период и время, выносливость, предупреждения за пассивность.
---  * Крупные подписи действий соперника его цветом, лента событий, счёт ниар-фолла.
---  * Окно выбора позиции (Top / Bottom / Neutral / Defer).
+-- Интерфейс (минимум на экране, всё по ситуации).
+--  * 3 кнопки: A (атака), D (держать), H (руки). Пустые прячутся, надпись = что произойдёт.
+--  * Одна шкала момента — появляется только в позиции и подписана целями именно этой позиции
+--    («TAKEDOWN ◀ ▶ SPRAWL OUT»), на спине превращается в шкалу «лопатки к ковру».
+--  * Одна строка-подсказка «что делать»: «HOLD DRIVE · TAP FINISH when green».
+--  * Кольцо тайминга на D, когда соперник проходит; кольцо «окна» на кнопке приёма в позициях.
+--  * Табло, выбор позиции, крупные надписи очков.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -6019,12 +6256,9 @@ end
 -- Раскладка кнопок: центр (в «юнитах» от правого нижнего угла), размер в юнитах.
 -- Юнит = 12% высоты экрана на телефоне (не больше 90px), на ПК меньше. Меняй тут, если неудобно.
 HUD.Layout = {
-	{ slot = "D1", x = 1.0, y = 1.0, size = 1.35, color = Color3.fromRGB(40, 110, 220) },
-	{ slot = "D2", x = 2.55, y = 0.72, size = 1.05, color = Color3.fromRGB(40, 150, 200) },
-	{ slot = "A2", x = 2.3, y = 2.12, size = 1.05, color = Color3.fromRGB(205, 50, 50) },
-	{ slot = "A1", x = 1.0, y = 2.6, size = 1.0, color = Color3.fromRGB(225, 110, 40) },
-	{ slot = "A3", x = 3.5, y = 1.75, size = 0.95, color = Color3.fromRGB(190, 60, 120) },
-	{ slot = "H", x = 3.9, y = 0.65, size = 1.1, color = Color3.fromRGB(60, 160, 90) },
+	{ slot = "D", x = 1.05, y = 1.05, size = 1.5, color = Color3.fromRGB(46, 96, 170) },
+	{ slot = "A", x = 2.45, y = 2.1, size = 1.25, color = Color3.fromRGB(176, 58, 46) },
+	{ slot = "H", x = 2.95, y = 0.8, size = 1.05, color = Color3.fromRGB(58, 128, 84) },
 }
 
 local KIND_COLORS = {
@@ -6102,8 +6336,9 @@ function HUD.new()
 	return self
 end
 
-function HUD:SetVisuals(visuals)
+function HUD:SetVisuals(visuals, controller)
 	self.visuals = visuals
+	self.controller = controller
 end
 
 function HUD:OnSlot(fn)
@@ -6296,23 +6531,14 @@ end
 -- Позиция: баннер, шкала борьбы, контроль рук, ниар-фолл
 ------------------------------------------------------------------------------------------
 function HUD:BuildPosition()
-	self.banner = text(self.gui, {
-		Name = "Banner",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 76),
-		Size = UDim2.fromOffset(520, 26),
-		Text = "",
-	})
-	textStroke(self.banner, 2, 0.2)
-
-	-- шкала контроля рук (нейтраль)
+	-- маленькая полоска контроля рук (только в стойке, под табло)
 	local bar = frame(self.gui, {
 		Name = "AdvBar",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 106),
-		Size = UDim2.fromOffset(300, 10),
+		Position = UDim2.new(0.5, 0, 0, 74),
+		Size = UDim2.fromOffset(200, 6),
 		BackgroundColor3 = Color3.fromRGB(30, 30, 36),
-		BackgroundTransparency = 0.2,
+		BackgroundTransparency = 0.35,
 	})
 	corner(bar)
 	self.advBar = bar
@@ -6323,78 +6549,89 @@ function HUD:BuildPosition()
 		BackgroundColor3 = Config.Colors.SingletA,
 	})
 	corner(self.advFill)
-	frame(bar, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 1, 6), BackgroundColor3 = WHITE })
 	self.gripText = text(self.gui, {
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 119),
-		Size = UDim2.fromOffset(360, 15),
+		Position = UDim2.new(0.5, 0, 0, 83),
+		Size = UDim2.fromOffset(300, 13),
 		Font = FONT2,
-		TextTransparency = 0.1,
-		Text = "HAND CONTROL",
+		TextTransparency = 0.2,
+		Text = "",
 	})
-	textStroke(self.gripText, 1.5, 0.4)
+	textStroke(self.gripText, 1.2, 0.5)
 
-	-- шкала борьбы в позиции: слева — ты, справа — он. Маятник показывает «окно».
-	local mb = frame(self.gui, {
-		Name = "Battle",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 106),
-		Size = UDim2.fromOffset(340, 22),
-		BackgroundColor3 = Color3.fromRGB(30, 30, 36),
-		BackgroundTransparency = 0.15,
+	-- шкала момента: ниже центра экрана, рядом с борцами
+	local holder = frame(self.gui, {
+		Name = "Moment",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0.83, 0),
+		Size = UDim2.fromOffset(380, 64),
+		BackgroundTransparency = 1,
 		Visible = false,
 	})
-	corner(mb, UDim.new(0, 6))
-	self.battle = mb
+	self.moment = holder
+	self.situation = text(holder, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.new(1, 0, 0, 20),
+		Text = "",
+	})
+	textStroke(self.situation, 2, 0.3)
+	local mb = frame(holder, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 24),
+		Size = UDim2.new(1, 0, 0, 14),
+		BackgroundColor3 = Color3.fromRGB(24, 24, 28),
+		BackgroundTransparency = 0.25,
+	})
+	corner(mb)
+	self.meterBar = mb
+	self.meterStroke = stroke(mb, 2, WHITE, 0.7)
 	self.mineFill = frame(mb, {
 		Size = UDim2.fromScale(0.5, 1),
-		BackgroundColor3 = Color3.fromRGB(80, 200, 120),
+		BackgroundColor3 = Color3.fromRGB(90, 190, 120),
 	})
-	corner(self.mineFill, UDim.new(0, 6))
-	frame(mb, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 1, 6), BackgroundColor3 = WHITE, BackgroundTransparency = 0.3 })
-	self.meterText = text(mb, {
-		Size = UDim2.fromScale(1, 0.8),
-		Position = UDim2.fromScale(0, 0.1),
+	corner(self.mineFill)
+	-- отметки (для спины: 45° = ниар-фолл, край = туше)
+	self.mark1 = frame(mb, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 1, 6), BackgroundColor3 = WHITE, BackgroundTransparency = 0.3 })
+	self.mark2 = frame(mb, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.95, 0.5), Size = UDim2.new(0, 2, 1, 6), BackgroundColor3 = Color3.fromRGB(255, 210, 80), Visible = false })
+	self.goalL = text(holder, {
+		Position = UDim2.new(0, 0, 0, 40),
+		Size = UDim2.new(0.5, -4, 0, 14),
 		Font = FONT2,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Color3.fromRGB(150, 235, 170),
 		Text = "",
 	})
-	textStroke(self.meterText, 1.5, 0.3)
-	-- маятник окна
-	local sw = frame(self.gui, {
-		Name = "Sway",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 131),
-		Size = UDim2.fromOffset(220, 12),
-		BackgroundColor3 = Color3.fromRGB(30, 30, 36),
-		BackgroundTransparency = 0.3,
-		Visible = false,
-	})
-	corner(sw)
-	self.sway = sw
-	local op = Config.Battle and Config.Battle.Opening or 0.45
-	local zw = (1 - op) / 2
-	self.zoneL = frame(sw, { Size = UDim2.fromScale(zw, 1), BackgroundColor3 = Color3.fromRGB(80, 200, 120), BackgroundTransparency = 0.4 })
-	corner(self.zoneL)
-	self.zoneR = frame(sw, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromScale(zw, 1), BackgroundColor3 = Color3.fromRGB(220, 80, 80), BackgroundTransparency = 0.4 })
-	corner(self.zoneR)
-	self.needle = frame(sw, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 6, 1, 8), BackgroundColor3 = WHITE })
-	corner(self.needle, UDim.new(0, 3))
-	self.swayText = text(self.gui, {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 145),
-		Size = UDim2.fromOffset(300, 14),
+	textStroke(self.goalL, 1.2, 0.4)
+	self.goalR = text(holder, {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 40),
+		Size = UDim2.new(0.5, -4, 0, 14),
 		Font = FONT2,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextColor3 = Color3.fromRGB(255, 150, 120),
 		Text = "",
-		Visible = false,
 	})
-	textStroke(self.swayText, 1.5, 0.3)
+	textStroke(self.goalR, 1.2, 0.4)
+
+	-- подсказка «что делать» (над кнопками, у правого края)
+	self.prompt = text(self.gui, {
+		Name = "Prompt",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -14, 1, -250),
+		Size = UDim2.fromOffset(340, 18),
+		Font = FONT2,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = "",
+	})
+	textStroke(self.prompt, 1.5, 0.3)
 
 	-- счёт ниар-фолла
 	self.nf = text(self.gui, {
 		Name = "NearFall",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.24),
-		Size = UDim2.fromOffset(300, 54),
+		Position = UDim2.fromScale(0.5, 0.22),
+		Size = UDim2.fromOffset(300, 48),
 		Text = "",
 		TextColor3 = Color3.fromRGB(255, 215, 70),
 		Visible = false,
@@ -6541,44 +6778,41 @@ function HUD:OnEvent(ev)
 	local mine = (ev.w == char)
 	if ev.type == "Fx" then
 		local col = KIND_COLORS[ev.kind] or WHITE
+		-- на экран — только то, что важно: очки, конец, тайминг своей защиты, финт, усталость
 		if ev.kind == "timing" or ev.kind == "tired" then
 			if mine then
 				self:Pop(self.small, ev.text, col, 0.9)
 			end
-		elseif ev.kind == "hand" or ev.kind == "fake" or ev.kind == "move" then
-			self:Pop(self.small, ev.text, col, 0.8)
-		else
-			self:Pop(self.big, ev.text, col, 1.3)
-		end
-		if ev.kind == "score" or ev.kind == "win" or ev.kind == "info" then
-			local who = ev.w and (ev.w == char and "YOU" or (ev.w:GetAttribute("DisplayName") or "HIM")) or nil
-			self:Feed((who and (who .. ": ") or "") .. ev.text, col)
+		elseif ev.kind == "fake" then
+			if string.find(ev.text, "BIT") then
+				self:Pop(self.small, ev.text, col, 0.9)
+			end
+		elseif ev.kind == "score" or ev.kind == "win" or ev.kind == "info" then
+			self:Pop(self.big, ev.text, col, 1.4)
 		end
 	elseif ev.type == "Act" then
 		if not mine and ev.w then
 			local label = CALLOUT[ev.a]
 			if Moves.Shots[ev.a] then
-				self:Pop(self.callout, "HE SHOOTS: " .. label, self:OppColor(), 0.9)
+				self:Pop(self.callout, label, self:OppColor(), 0.8)
 				self:StartRing(ev.a, ev.t0, ev.speed or 1)
 			elseif ev.a == "Fake" then
 				self:Pop(self.callout, "FAKE!", Color3.fromRGB(255, 230, 120), 0.6)
 				self.ring = nil
-			elseif label and (ev.a == "Snap" or ev.a == "Sprawl" or ev.a == "Downblock") then
-				self:Pop(self.callout, label, self:OppColor(), 0.6)
 			end
 		end
 	elseif ev.type == "Mv" then
-		if not mine and ev.w then
+		if not mine and ev.w and ev.ok ~= false then
 			local label = CALLOUT[ev.a] or string.upper(ev.a)
-			self:Pop(self.callout, "HE: " .. label, self:OppColor(), 0.9)
+			self:Pop(self.callout, label, self:OppColor(), 0.8)
 		end
 	elseif ev.type == "Reject" then
 		local b = self.buttons[ev.slot]
 		if b then
 			b.rejectUntil = os.clock() + 0.3
 		end
-		if ev.why and ev.why ~= "" then
-			self:Pop(self.small, ev.why, Color3.fromRGB(255, 120, 120), 0.6)
+		if ev.why == "gassed" then
+			self:Pop(self.small, "TOO TIRED", Color3.fromRGB(255, 140, 60), 0.6)
 		end
 	elseif ev.type == "Choice" then
 		self:ShowChoice(ev)
@@ -6692,6 +6926,9 @@ function HUD:BuildButtons()
 			item.button.Size = UDim2.fromOffset(u * d.size, u * d.size)
 			item.button.Position = UDim2.new(1, -(d.x * u + 10), 1, -(d.y * u + 10))
 		end
+		if self.prompt then
+			self.prompt.Position = UDim2.new(1, -14, 1, -(2.95 * u + 14))
+		end
 	end
 	layout()
 	if workspace.CurrentCamera then
@@ -6717,7 +6954,7 @@ function HUD:StartRing(shotName, t0, speed)
 	local contact = t0 + (m.windup + m.shoot) / math.max(speed, 0.1)
 	local win = m.defense[best]
 	self.ring = {
-		slot = (best == "Sprawl") and "D1" or "D2",
+		slot = "D",
 		t0 = t0,
 		contact = contact,
 		pFrom = contact - win.perfect[2],
@@ -6870,12 +7107,10 @@ function HUD:Update(dt)
 	self.buttonHolder.Visible = wrestling
 	self.scoreboard.Visible = f ~= nil
 	if not wrestling then
-		self.banner.Text = ""
-		self.battle.Visible = false
-		self.sway.Visible = false
-		self.swayText.Visible = false
+		self.moment.Visible = false
 		self.advBar.Visible = false
 		self.gripText.Visible = false
+		self.prompt.Text = ""
 		self.nf.Visible = false
 		return
 	end
@@ -6897,10 +7132,8 @@ function HUD:Update(dt)
 		side.st.BackgroundColor3 = (s < Config.Stamina.Gassed) and Color3.fromRGB(255, 70, 60)
 			or (s < 40 and Color3.fromRGB(255, 150, 60) or Color3.fromRGB(255, 220, 80))
 	end
-	local mA = (self.myCorner == "A") and char or opp
-	local mB = (self.myCorner == "B") and char or opp
-	stam(mA, self.sideA)
-	stam(mB, self.sideB)
+	stam((self.myCorner == "A") and char or opp, self.sideA)
+	stam((self.myCorner == "B") and char or opp, self.sideB)
 
 	-- позиция и роль
 	local state, role, vs = "Neutral", nil, nil
@@ -6913,7 +7146,11 @@ function HUD:Update(dt)
 	end
 	local sub = (vs and vs.sub) or f:GetAttribute("Sub")
 	local kind = (vs and vs.kind) or f:GetAttribute("Kind")
-	local info = { sub = sub ~= "" and sub or nil, kind = kind ~= "" and kind or nil }
+	local info = {
+		sub = (sub ~= "" and sub) or nil,
+		kind = (kind ~= "" and kind) or nil,
+		cradle = now < (f:GetAttribute("CradleUntil") or 0),
+	}
 	if state == "Neutral" then
 		info.grip = char:GetAttribute("Grip") or ""
 		info.oppGrip = opp and (opp:GetAttribute("Grip") or "") or ""
@@ -6921,122 +7158,144 @@ function HUD:Update(dt)
 			local name, t = self.visuals:TrackName(opp)
 			info.oppReaching = (name == "Reach" and t <= Config.Hands.ParryTo)
 			info.oppSnapping = (name == "Snap" and t <= Config.Hands.SnapTime)
+			if name and Moves.Shots[name] then
+				info.oppShot = name
+			end
 		end
+		info.shot = self.controller and self.controller:PredictShot() or "DoubleLeg"
 	end
 	local ctx = Context.Get(state, role, info)
 
-	-- баннер
-	local bannerText = ""
-	local bannerCol = WHITE
-	if state == "Neutral" then
-		bannerText = ""
-	elseif state == "Choice" or state == "Stopped" or state == "Trans" then
-		bannerText = (state == "Choice") and "CHOICE OF POSITION" or ""
-	elseif state == "Over" then
-		bannerText = (f:GetAttribute("Result") or "")
-	else
-		bannerText = Context.Banner(state, role, info)
-		bannerCol = (role == "o") and Color3.fromRGB(130, 255, 160) or Color3.fromRGB(255, 170, 90)
-	end
-	self.banner.Text = bannerText
-	self.banner.TextColor3 = bannerCol
-
-	-- нейтраль: контроль рук + хваты
+	-- стойка: только маленький контроль рук и хваты
 	local neutral = (state == "Neutral")
-	self.advBar.Visible = neutral
-	self.gripText.Visible = neutral
+	local adv = (f:GetAttribute("Adv") or 0)
+	local gripMine = info.grip and info.grip ~= ""
+	local gripHis = info.oppGrip and info.oppGrip ~= ""
+	self.advBar.Visible = neutral and (math.abs(adv) > 4 or gripMine or gripHis)
+	self.gripText.Visible = self.advBar.Visible
 	if neutral then
-		local g1 = (info.grip ~= "" and string.upper(info.grip)) or "—"
-		local g2 = (info.oppGrip ~= "" and string.upper(info.oppGrip)) or "—"
-		self.gripText.Text = "YOU: " .. g1 .. "   ·   HIM: " .. g2
+		local parts = {}
+		if gripMine then
+			table.insert(parts, "YOU: " .. string.upper(info.grip))
+		end
+		if gripHis then
+			table.insert(parts, "HE: " .. string.upper(info.oppGrip))
+		end
+		self.gripText.Text = table.concat(parts, "  ·  ")
 	end
 
-	-- шкала борьбы
-	local battle = (state == "Leg" or state == "Front" or state == "Mat" or state == "Exposure")
-	self.battle.Visible = battle
-	self.sway.Visible = battle
-	self.swayText.Visible = battle
-	local myOpening = false
-	if battle and role then
+	-- шкала момента
+	local battle = (state == "Leg" or state == "Front" or state == "Mat" or state == "Exposure") and role ~= nil
+	self.moment.Visible = battle
+	local myOpening, hisOpening = false, false
+	if battle then
 		local m = f:GetAttribute("Meter") or 0.5
 		self.mShown = self.mShown and (self.mShown + (m - self.mShown) * math.min(1, dt * 10)) or m
 		local mine = (role == "o") and self.mShown or (1 - self.mShown)
+		local gl, gr = Context.MeterGoals(state, role, info)
+		self.situation.Text = Context.Banner(state, role, info)
+		self.situation.TextColor3 = (role == "o") and Color3.fromRGB(170, 240, 190) or Color3.fromRGB(255, 200, 150)
+		self.goalL.Text = "◀ " .. (gl or "")
+		self.goalR.Text = (gr or "") .. " ▶"
 		self.mineFill.Size = UDim2.fromScale(math.clamp(mine, 0, 1), 1)
-		self.mineFill.BackgroundColor3 = mine >= 0.5 and Color3.fromRGB(80, 200, 120) or Color3.fromRGB(230, 120, 60)
-		local goal = ({
-			Leg = { o = "TAKEDOWN ▶", d = "◀ SPRAWL OUT" },
-			Front = { o = "GO BEHIND ▶", d = "◀ GET HEAD OUT" },
-			Mat = { o = "BREAK HIM ▶", d = "◀ GET OUT" },
-			Exposure = { o = "PIN ▶", d = "◀ OFF YOUR BACK" },
-		})[state]
-		self.meterText.Text = string.format("YOU %d%%  ·  %s", math.floor(mine * 100 + 0.5), goal and goal[role] or "")
-		-- маятник: слева — твоё окно
+		local good = mine >= 0.5
+		self.mineFill.BackgroundColor3 = good and Color3.fromRGB(90, 190, 120) or Color3.fromRGB(220, 120, 70)
+		if state == "Exposure" then
+			-- шкала «лопатки к ковру»: отметка ниар-фолла и туше
+			local E = Config.Battle.Exposure
+			local crit = (role == "o") and E.Criteria or (1 - E.Criteria)
+			local pin = (role == "o") and E.Pinned or (1 - E.Pinned)
+			self.mark1.Position = UDim2.fromScale(crit, 0.5)
+			self.mark2.Position = UDim2.fromScale(pin, 0.5)
+			self.mark2.Visible = true
+		else
+			self.mark1.Position = UDim2.fromScale(0.5, 0.5)
+			self.mark2.Visible = false
+		end
+		-- окно: обводка шкалы и кнопок приёма загорается, когда твой момент
 		local sw = Context.Sway(now, f:GetAttribute("Seed") or 0)
 		local mySw = (role == "o") and sw or -sw
-		self.needle.Position = UDim2.fromScale(0.5 - 0.5 * mySw, 0.5)
-		local op = Config.Battle.Opening
-		myOpening = mySw > op
-		local theirs = mySw < -op
-		self.needle.BackgroundColor3 = myOpening and Color3.fromRGB(120, 255, 160) or (theirs and Color3.fromRGB(255, 90, 90) or WHITE)
-		self.swayText.Text = myOpening and "YOUR OPENING — TAP NOW!" or (theirs and "HIS OPENING — HOLD!" or "")
-		self.swayText.TextColor3 = myOpening and Color3.fromRGB(120, 255, 160) or Color3.fromRGB(255, 120, 110)
+		myOpening = mySw > Config.Battle.Opening
+		hisOpening = mySw < -Config.Battle.Opening
+		if myOpening then
+			self.meterStroke.Color = Color3.fromRGB(120, 255, 160)
+			self.meterStroke.Transparency = 0
+		elseif hisOpening then
+			self.meterStroke.Color = Color3.fromRGB(255, 110, 100)
+			self.meterStroke.Transparency = 0.2
+		else
+			self.meterStroke.Color = WHITE
+			self.meterStroke.Transparency = 0.75
+		end
 	end
 
 	-- ниар-фолл
 	local nfT0 = f:GetAttribute("NfT0") or 0
 	if state == "Exposure" and nfT0 > 0 then
-		local secs = math.floor(now - nfT0)
 		self.nf.Visible = true
-		self.nf.Text = "NEAR FALL · " .. tostring(math.max(1, secs))
+		self.nf.Text = "NEAR FALL · " .. tostring(math.max(1, math.floor(now - nfT0)))
 	else
 		self.nf.Visible = false
 	end
 
 	-- кнопки
 	local clock = os.clock()
-	for slot, item in pairs(self.buttons) do
+	local promptParts = {}
+	for _, slot in ipairs(Context.Slots) do
+		local item = self.buttons[slot]
 		local e = ctx[slot]
 		local b = item.button
 		local heldAt = self.heldSlots[slot]
+		b.Visible = e ~= nil
 		if e then
-			local l = e.l or ""
-			item.label.Text = l
-			item.holdTag.Visible = (e.hold ~= nil) or (e.trig ~= nil)
-			item.holdTag.Text = (e.hold and e.a) and "TAP·HOLD" or "HOLD"
-			b.BackgroundTransparency = heldAt and 0 or 0.15
-			item.label.TextTransparency = 0
-			local openTap = battle and myOpening and e.a ~= nil and not e.trig
+			item.label.Text = e.l or ""
+			local both = (e.hold ~= nil and e.a ~= nil)
+			item.holdTag.Visible = e.hold ~= nil
+			item.holdTag.Text = both and (e.tap and ("TAP: " .. e.tap) or "TAP · HOLD") or "HOLD"
+			b.BackgroundTransparency = heldAt and 0.02 or 0.2
+			local tapMove = battle and e.a ~= nil
+			local openTap = tapMove and myOpening
 			item.now.Visible = openTap
 			if heldAt then
+				item.stroke.Color = WHITE
 				item.stroke.Transparency = 0
 				item.stroke.Thickness = 4
 			elseif openTap then
-				item.stroke.Transparency = 0
 				item.stroke.Color = Color3.fromRGB(120, 255, 160)
-				item.stroke.Thickness = 3 + math.sin(clock * 18) * 1.5
+				item.stroke.Transparency = 0
+				item.stroke.Thickness = 3 + math.sin(clock * 16) * 1.2
 			else
-				item.stroke.Transparency = 0.55
 				item.stroke.Color = WHITE
+				item.stroke.Transparency = 0.6
 				item.stroke.Thickness = 2
 			end
-			if e.trig and heldAt then
-				item.fill.Size = UDim2.fromScale(1, math.clamp((clock - heldAt) / e.trig, 0, 1))
-			else
-				item.fill.Size = UDim2.fromScale(1, 0)
-			end
-		else
-			item.label.Text = ""
-			item.holdTag.Visible = false
-			item.now.Visible = false
-			b.BackgroundTransparency = 0.75
-			item.stroke.Transparency = 0.85
 			item.fill.Size = UDim2.fromScale(1, 0)
+			-- подсказка
+			if battle then
+				if e.hold and slot == "D" then
+					table.insert(promptParts, "HOLD " .. (e.l or ""))
+				elseif e.hold then
+					table.insert(promptParts, "HOLD " .. (e.l or "") .. (e.tap and (" · TAP " .. e.tap) or ""))
+				elseif e.a and slot == "A" then
+					table.insert(promptParts, "TAP " .. (e.l or "") .. " ON GREEN")
+				end
+			end
 		end
 		if item.rejectUntil and clock < item.rejectUntil then
-			b.BackgroundColor3 = Color3.fromRGB(120, 30, 30)
+			b.BackgroundColor3 = Color3.fromRGB(110, 34, 30)
 		else
 			b.BackgroundColor3 = item.def.color
 		end
+	end
+	if battle then
+		self.prompt.Text = table.concat(promptParts, "  ·  ")
+	elseif state == "Neutral" and self.ring then
+		self.prompt.Text = "PRESS " .. ((ctx.D and ctx.D.l) or "SPRAWL") .. " WHEN THE RING IS GREEN"
+	elseif state == "Neutral" then
+		local sh = info.shot and Context.ShotShort[info.shot] or "DOUBLE"
+		self.prompt.Text = "SHOOT = " .. sh .. " (HOLD TO DRIVE, TAP TWICE = FAKE)"
+	else
+		self.prompt.Text = ""
 	end
 	self:UpdateRing(now)
 
@@ -7046,15 +7305,8 @@ function HUD:Update(dt)
 		self.choiceTimer.Text = self.choice.mine and string.format("%.0f s (default: BOTTOM)", math.max(0, rem)) or ""
 	end
 
-	-- подсказка на ПК по позиции
 	if self.hint then
-		if state == "Neutral" then
-			self.hint.Text = "WASD move · E hand fight (hold after parry = wrist) · J/K/L shots (hold = drive, tap again = fake) · SPACE sprawl · F block · V camera"
-		elseif battle then
-			self.hint.Text = "HOLD the HOLD buttons to push the bar · TAP buttons when it says NOW! · every move costs stamina"
-		else
-			self.hint.Text = "V camera · RMB look"
-		end
+		self.hint.Text = "WASD move · J attack · SPACE hold/defend · E hands · walk sideways + J = single · V camera"
 	end
 end
 
@@ -7100,13 +7352,13 @@ return HUD
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="28">
+        <Item class="ModuleScript" referent="29">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[--!nonstrict
 -- Ввод: клавиатура, геймпад, сенсор (свой плавающий стик слева + кнопки справа).
 -- Наружу: GetMove() -> Vector2 (x вправо, y вперёд), OnSlot(fn(slot, down)), ConsumeLook() -> Vector2.
--- Кнопки — это «слоты» (A1 A2 A3 H D1 D2): что они делают, зависит от позиции (см. Context.lua).
+-- Кнопки — это «слоты» (A — атака, D — держать, H — руки): что они делают, зависит от позиции (см. Context.lua).
 -- Важно и нажатие, и отпускание: удержание продлевает действие.
 local UserInputService = game:GetService("UserInputService")
 
@@ -7114,19 +7366,16 @@ local Input = {}
 Input.__index = Input
 
 Input.Keys = {
+	[Enum.KeyCode.J] = "A",
+	[Enum.KeyCode.Space] = "D",
 	[Enum.KeyCode.E] = "H",
-	[Enum.KeyCode.J] = "A1",
-	[Enum.KeyCode.K] = "A2",
-	[Enum.KeyCode.L] = "A3",
-	[Enum.KeyCode.Space] = "D1",
-	[Enum.KeyCode.F] = "D2",
 	-- геймпад
-	[Enum.KeyCode.ButtonX] = "H",
-	[Enum.KeyCode.ButtonB] = "A1",
-	[Enum.KeyCode.ButtonY] = "A2",
-	[Enum.KeyCode.ButtonR1] = "A3",
-	[Enum.KeyCode.ButtonA] = "D1",
-	[Enum.KeyCode.ButtonL1] = "D2",
+	[Enum.KeyCode.ButtonX] = "A",
+	[Enum.KeyCode.ButtonR2] = "A",
+	[Enum.KeyCode.ButtonA] = "D",
+	[Enum.KeyCode.ButtonL2] = "D",
+	[Enum.KeyCode.ButtonY] = "H",
+	[Enum.KeyCode.ButtonR1] = "H",
 }
 
 local MOVE = {
@@ -7302,7 +7551,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="29">
+        <Item class="LocalScript" referent="30">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -7375,7 +7624,7 @@ end)
 hud:OnSlot(function(slot, down)
 	controller:Slot(slot, down)
 end)
-hud:SetVisuals(visuals)
+hud:SetVisuals(visuals, controller)
 
 local function toggleCam()
 	local mode = cameraRig:ToggleMode()
@@ -7444,7 +7693,7 @@ end)
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="30">
+        <Item class="ModuleScript" referent="31">
           <Properties>
             <string name="Name">Referee</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -7557,7 +7806,8 @@ function Referee:Make(id)
 	local bb = Instance.new("BillboardGui")
 	bb.Size = UDim2.fromOffset(160, 60)
 	bb.StudsOffset = V(0, 3.2, 0)
-	bb.AlwaysOnTop = true
+	bb.AlwaysOnTop = false
+	bb.Enabled = false -- всё важное показывает интерфейс; над судьёй ничего не висит
 	bb.Adornee = parts.Head
 	bb.Parent = model
 	local tl = Instance.new("TextLabel")
@@ -7701,11 +7951,11 @@ function Referee:Target(r, id, now)
 		end
 		local perp = line.Unit:Cross(Vector3.yAxis)
 		local c = V(center.X, ground, center.Z)
-		local dist = (st == "Neutral") and 7 or 5.5
+		local dist = (st == "Neutral") and 8.5 or 6
 		local s1 = mid + perp * dist
 		local s2 = mid - perp * dist
 		local better = ((s1 - c).Magnitude < (s2 - c).Magnitude) and 1 or -1
-		if better ~= r.side and math.abs((s1 - c).Magnitude - (s2 - c).Magnitude) > 3 then
+		if better ~= r.side and math.abs((s1 - c).Magnitude - (s2 - c).Magnitude) > 6 then
 			r.side = better
 		end
 		target = mid + perp * dist * r.side
@@ -7717,8 +7967,8 @@ function Referee:Target(r, id, now)
 			target = c + fromC.Unit * lim
 		end
 	end
-	-- не наступать на борцов
-	for _, p in ipairs({ pa, pb }) do
+	-- не наступать на борцов (в конце матча он стоит между ними и держит руку победителя)
+	for _, p in ipairs((st == "Over") and {} or { pa, pb }) do
 		local d = flat(target - p)
 		if d.Magnitude < 3.2 then
 			target = p + (d.Magnitude > 0.05 and d.Unit or V(1, 0, 0)) * 3.2
@@ -7831,6 +8081,18 @@ function Referee:GesturePose(r, base, now, a, b, vs)
 	return pseudo
 end
 
+-- полупрозрачность судьи, когда он перекрывает камеру
+function Referee:SetFade(id, alpha)
+	local r = id and self.refs[id]
+	if not r or r.fade == alpha then
+		return
+	end
+	r.fade = alpha
+	for _, p in ipairs(r.list) do
+		p.LocalTransparencyModifier = alpha
+	end
+end
+
 -- где сейчас судья (для камеры)
 function Referee:Position(id)
 	local r = id and self.refs[id]
@@ -7866,13 +8128,31 @@ function Referee:Step(r, dt, now, partsOut, cfsOut)
 	if not r.pos then
 		r.pos = target
 	end
-	-- движение: разгон/торможение к цели
+	-- «ленивая» цель: судья не переминается за каждым шагом борцов, а переходит,
+	-- только когда точка обзора заметно ушла (или он слишком близко к борцам / сменилась поза)
+	local vsr = self.visuals.vs[r.id]
+	local stName = vsr and vsr.state or "Neutral"
+	local slack = (stName == "Neutral") and 5.0 or ((stName == "Trans" or stName == "Leg" or stName == "Front") and 3.0 or 1.6)
+	local tooClose = false
+	if a and b and r.goal and posture ~= "RefKneel" and posture ~= "RefProne" and stName ~= "Over" then
+		for _, p in ipairs({ rootPos(a), rootPos(b) }) do
+			if flat(r.goal and (r.goal - p) or Vector3.zero).Magnitude < 2.8 then
+				tooClose = true
+			end
+		end
+	end
+	if not r.goal or flat(target - r.goal).Magnitude > slack or posture ~= r.goalPosture or tooClose then
+		r.goal = target
+		r.goalPosture = posture
+	end
+	target = V(r.goal.X, target.Y, r.goal.Z)
+	-- движение: спокойный разгон/торможение к цели
 	local to = flat(target - r.pos)
 	local d = to.Magnitude
-	local maxSpeed = (d > 6) and 13 or 9
-	local desired = (d > 0.25) and to.Unit * math.min(maxSpeed, d * 3) or Vector3.zero
+	local maxSpeed = (d > 8) and 11 or 6
+	local desired = (d > 0.35) and to.Unit * math.min(maxSpeed, d * 1.8) or Vector3.zero
 	local diff = desired - r.vel
-	local step = 32 * dt
+	local step = 16 * dt
 	if diff.Magnitude <= step then
 		r.vel = desired
 	else
@@ -7885,7 +8165,11 @@ function Referee:Step(r, dt, now, partsOut, cfsOut)
 	if lf.Magnitude > 0.1 then
 		local ty = math.atan2(-lf.X, -lf.Z)
 		local dy = (ty - r.yaw + math.pi) % (2 * math.pi) - math.pi
-		r.yaw = r.yaw + dy * math.min(1, dt * 8)
+		if math.abs(dy) > 0.12 or r.turning then
+			-- поворачивается не постоянно, а когда отвернулся заметно
+			r.turning = math.abs(dy) > 0.03
+			r.yaw = r.yaw + dy * math.min(1, dt * 4)
+		end
 	end
 	local rootCF = CFrame.new(r.pos) * CFrame.Angles(0, r.yaw, 0)
 	if posture ~= r.posture then
@@ -7926,7 +8210,7 @@ return Referee
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="31">
+        <Item class="ModuleScript" referent="32">
           <Properties>
             <string name="Name">Visuals</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -8217,9 +8501,9 @@ function Visuals:Telegraph(e, color)
 	ring.CanCollide = false
 	ring.CanQuery = false
 	ring.CanTouch = false
-	ring.Material = Enum.Material.Neon
-	ring.Color = color or Color3.fromRGB(255, 210, 60)
-	ring.Transparency = 0.25
+	ring.Material = Enum.Material.SmoothPlastic
+	ring.Color = color or Color3.fromRGB(235, 225, 200)
+	ring.Transparency = 0.55
 	ring.Size = V(0.05, 2.5, 2.5)
 	local g = e.anim.rootCF or CFrame.new(e.root.Position - V(0, Config.Character.GroundOffset, 0))
 	ring.CFrame = CFrame.new(g.Position + V(0, 0.08, 0)) * CFrame.Angles(0, 0, math.rad(90))
@@ -8622,14 +8906,7 @@ function Visuals:Update(dt)
 		if tr and tr.anchor and e.info and e.anim:TrackTime(now) > tr.anim.dur + 0.1 then
 			e.anim:Stop(now, 0.15)
 		end
-		-- подсветка рук: тянется к шее — жёлтым, держит захват — цветом своего угла
-		local glow = nil
-		if tr and (tr.name == "Reach" or tr.name == "Snap") and e.anim:TrackTime(now) < 0.3 then
-			glow = Color3.fromRGB(255, 220, 70)
-		elseif (e.model:GetAttribute("Grip") or "") ~= "" then
-			glow = (e.model:GetAttribute("Corner") == "A") and Config.Colors.AnkleA or Config.Colors.AnkleB
-		end
-		self:SetGlow(e, glow)
+		-- руки больше не подсвечиваются: хват видно по позе, а хваты подписаны в интерфейсе
 	end
 	for _, e in ipairs(entries) do
 		local oppE = e.oppModel and self.ws[e.oppModel] or nil

@@ -332,6 +332,28 @@ function CameraRig:Update(dt)
 	end
 	cam.CFrame = cf
 	cam.Focus = CFrame.new(self.focus)
+
+	-- судья не должен закрывать схватку: если он между камерой и борцами — делаем его прозрачным
+	local ref = self.visuals.referee
+	local id = char:GetAttribute("MatchId")
+	local rp = ref and ref:Position(id)
+	if rp then
+		local a0 = cf.Position
+		local seg = self.focus - a0
+		local len = seg.Magnitude
+		local fade = 0
+		if len > 0.1 then
+			local tt = math.clamp((rp + V(0, 2.5, 0) - a0):Dot(seg) / (len * len), 0, 1)
+			local closest = a0 + seg * tt
+			local off = (rp + V(0, 2.5, 0) - closest).Magnitude
+			if tt < 0.95 and off < 2.4 then
+				fade = 0.75
+			elseif (rp - a0).Magnitude < 4 then
+				fade = 0.6
+			end
+		end
+		ref:SetFade(id, fade)
+	end
 end
 
 return CameraRig

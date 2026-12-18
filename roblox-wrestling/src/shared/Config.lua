@@ -155,7 +155,7 @@ Config.Camera = {
 }
 
 -- Помощь новичку: подсветка начала прохода соперника кольцом на ковре
-Config.ShowTelegraph = true
+Config.ShowTelegraph = false
 -- Кольцо тайминга на нужной кнопке защиты, когда соперник проходит
 Config.ShowTimingRing = true
 
@@ -176,8 +176,8 @@ Config.Colors = {
 	AnkleB = Color3.fromRGB(30, 170, 60), -- зелёная лента
 	Shoe = Color3.fromRGB(25, 25, 28),
 	Headgear = Color3.fromRGB(20, 20, 22),
-	RefShirt = Color3.fromRGB(235, 235, 235),
-	RefStripe = Color3.fromRGB(20, 20, 20),
+	RefShirt = Color3.fromRGB(196, 196, 192),
+	RefStripe = Color3.fromRGB(52, 52, 56),
 	RefPants = Color3.fromRGB(28, 28, 32),
 }
 

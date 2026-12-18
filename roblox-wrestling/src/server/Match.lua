@@ -329,6 +329,7 @@ function Match:Publish(force)
 	f:SetAttribute("Meter", math.floor((st.m or 0.5) * 1000 + 0.5) / 1000)
 	f:SetAttribute("Seed", st.seed or 0)
 	f:SetAttribute("NfT0", st.nfT0 or 0)
+	f:SetAttribute("CradleUntil", st.cradleUntil or 0)
 	f:SetAttribute("Period", self.period)
 	f:SetAttribute("Overtime", self.overtime)
 	f:SetAttribute("ClockLeft", math.max(0, self.clockLeft))
@@ -464,7 +465,7 @@ function Match:Stamp(stamp)
 	return t0
 end
 
-local VALID_SLOT = { A1 = true, A2 = true, A3 = true, H = true, D1 = true, D2 = true }
+local VALID_SLOT = { A = true, D = true, H = true }
 
 function Match:HandleInput(w, kind, a, b)
 	if kind == "BotLevel" then
@@ -499,7 +500,8 @@ end
 
 function Match:SlotEntry(w, slot)
 	local role = self:RoleOf(w)
-	local ctx = Context.Get(self.state, role, { sub = self.st.sub, kind = self.st.kind })
+	local st = self.st
+	local ctx = Context.Get(self.state, role, { sub = st.sub, kind = st.kind, cradle = now() < (st.cradleUntil or 0) })
 	return ctx[slot]
 end
 
@@ -517,7 +519,11 @@ function Match:Press(w, slot, t)
 		self:NeutralPress(w, opp, slot, t)
 	elseif self.state == "Leg" or self.state == "Front" or self.state == "Mat" or self.state == "Exposure" then
 		local e = self:SlotEntry(w, slot)
-		if e and e.a and not e.trig then
+		if e and e.a and e.hold then
+			-- у кнопки и тап, и удержание: действие сработает на коротком тапе (при отпускании)
+			w.tapEntry = w.tapEntry or {}
+			w.tapEntry[slot] = e
+		elseif e and e.a and not e.trig then
 			self:BattleAction(w, e, t)
 		elseif not e then
 			self:Reject(w, slot)
@@ -529,8 +535,17 @@ function Match:ReleaseSlot(w, slot, t)
 	if not w.held[slot] then
 		return
 	end
+	local pressedAt = w.held[slot]
 	w.held[slot] = nil
 	w.trigDone[slot] = nil
+	local te = w.tapEntry and w.tapEntry[slot]
+	if te then
+		w.tapEntry[slot] = nil
+		local cur = ACTIVE_STATES[self.state] and self.state ~= "Neutral" and self:SlotEntry(w, slot)
+		if cur and cur.a == te.a and t - pressedAt <= Context.TapMax then
+			self:BattleAction(w, cur, t)
+		end
+	end
 	if self.state == "Neutral" then
 		local opp = self:Other(w)
 		if opp then
@@ -540,7 +555,7 @@ function Match:ReleaseSlot(w, slot, t)
 end
 
 -- Какое удержание сейчас активно у борца (по зажатым слотам и текущей позиции)
-local HOLD_ORDER = { "D1", "A1", "A2", "A3", "D2", "H" }
+local HOLD_ORDER = { "D", "A", "H" }
 function Match:CurrentHold(w)
 	if self.state == "Neutral" then
 		if w.defense and w.held[w.defense.slot] then

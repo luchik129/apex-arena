@@ -177,7 +177,7 @@ function Rig.Build(name, palette)
 	for _, d in ipairs(Rig.Details) do
 		local p = mk(d[1], d[3], d[5])
 		if d[5] == "Eye" then
-			p.Material = Enum.Material.Neon
+			p.Material = Enum.Material.SmoothPlastic
 		end
 	end
 	model.PrimaryPart = parts.Pelvis

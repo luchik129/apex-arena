@@ -1,7 +1,7 @@
 --!nonstrict
 -- Ввод: клавиатура, геймпад, сенсор (свой плавающий стик слева + кнопки справа).
 -- Наружу: GetMove() -> Vector2 (x вправо, y вперёд), OnSlot(fn(slot, down)), ConsumeLook() -> Vector2.
--- Кнопки — это «слоты» (A1 A2 A3 H D1 D2): что они делают, зависит от позиции (см. Context.lua).
+-- Кнопки — это «слоты» (A — атака, D — держать, H — руки): что они делают, зависит от позиции (см. Context.lua).
 -- Важно и нажатие, и отпускание: удержание продлевает действие.
 local UserInputService = game:GetService("UserInputService")
 
@@ -9,19 +9,16 @@ local Input = {}
 Input.__index = Input
 
 Input.Keys = {
+	[Enum.KeyCode.J] = "A",
+	[Enum.KeyCode.Space] = "D",
 	[Enum.KeyCode.E] = "H",
-	[Enum.KeyCode.J] = "A1",
-	[Enum.KeyCode.K] = "A2",
-	[Enum.KeyCode.L] = "A3",
-	[Enum.KeyCode.Space] = "D1",
-	[Enum.KeyCode.F] = "D2",
 	-- геймпад
-	[Enum.KeyCode.ButtonX] = "H",
-	[Enum.KeyCode.ButtonB] = "A1",
-	[Enum.KeyCode.ButtonY] = "A2",
-	[Enum.KeyCode.ButtonR1] = "A3",
-	[Enum.KeyCode.ButtonA] = "D1",
-	[Enum.KeyCode.ButtonL1] = "D2",
+	[Enum.KeyCode.ButtonX] = "A",
+	[Enum.KeyCode.ButtonR2] = "A",
+	[Enum.KeyCode.ButtonA] = "D",
+	[Enum.KeyCode.ButtonL2] = "D",
+	[Enum.KeyCode.ButtonY] = "H",
+	[Enum.KeyCode.ButtonR1] = "H",
 }
 
 local MOVE = {

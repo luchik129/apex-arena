@@ -1,10 +1,28 @@
 --!nonstrict
--- Школьный спортзал и ковры (всё строится кодом — никаких ассетов).
+-- Школьный спортзал и ковры. Строится кодом, но с упором на естественность, а не на детали:
+-- матовые материалы, тёплый свет сверху с мягкими тенями, деревянные трибуны, маты на стенах,
+-- фермы под потолком. Никакого неона и «светящихся» поверхностей.
+--
+-- Свои модели (например, трибуны/зал из Creator Store): положи в Workspace модель или папку
+-- с именем "GymDecor" — тогда стены, трибуны и потолок отсюда строиться не будут, останутся
+-- только пол и ковры (ковры должны оставаться нашими: на них завязана разметка и логика).
 local Lighting = game:GetService("Lighting")
 
 local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"))
 
 local Arena = {}
+local V = Vector3.new
+local RGB = Color3.fromRGB
+
+local function material(name, fallback)
+	local ok, m = pcall(function()
+		return Enum.Material[name]
+	end)
+	return ok and m or fallback
+end
+
+local VINYL = material("Rubber", Enum.Material.SmoothPlastic) -- ковёр: матовый винил
+local PAD = material("Leather", Enum.Material.Fabric) -- маты на стенах
 
 local function part(props)
 	local p = Instance.new("Part")
@@ -12,6 +30,7 @@ local function part(props)
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Material = Enum.Material.SmoothPlastic
+	p.CastShadow = true
 	for k, v in pairs(props) do
 		if k ~= "Parent" then
 			p[k] = v
@@ -26,12 +45,14 @@ local function disk(parent, center, diameter, y, color, name)
 	return part({
 		Name = name or "Disk",
 		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.04, diameter, diameter),
-		CFrame = CFrame.new(center + Vector3.new(0, y, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Size = V(0.02, diameter, diameter),
+		CFrame = CFrame.new(center + V(0, y, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 		Color = color,
+		Material = VINYL,
 		CanCollide = false,
 		CanQuery = false,
 		CanTouch = false,
+		CastShadow = false,
 		Parent = parent,
 	})
 end
@@ -48,8 +69,9 @@ local function label(parentPart, face, text, color, font)
 	t.BackgroundTransparency = 1
 	t.Text = text
 	t.TextScaled = true
-	t.Font = font or Enum.Font.GothamBlack
+	t.Font = font or Enum.Font.GothamBold
 	t.TextColor3 = color
+	t.TextTransparency = 0.1
 	t.Parent = sg
 	return t
 end
@@ -63,63 +85,198 @@ local function buildMat(parent, center, index, schoolName, matColor, accent)
 	local topY = M.Thickness
 	part({
 		Name = "Base",
-		Size = Vector3.new(M.Size, M.Thickness, M.Size),
-		CFrame = CFrame.new(center + Vector3.new(0, M.Thickness / 2, 0)),
+		Size = V(M.Size, M.Thickness, M.Size),
+		CFrame = CFrame.new(center + V(0, M.Thickness / 2, 0)),
 		Color = matColor,
-		Material = Enum.Material.Plastic,
+		Material = VINYL,
 		Parent = model,
 	})
 	local c = center
-	-- граница 28 футов (белая линия)
-	disk(model, c, M.CircleDiameter + 0.35, topY + 0.02, Color3.fromRGB(245, 245, 245), "Boundary")
-	disk(model, c, M.CircleDiameter, topY + 0.04, matColor, "Inner")
-	-- «зона предупреждения» у края — чуть темнее
-	disk(model, c, M.CircleDiameter - 0.05, topY + 0.045, matColor:Lerp(Color3.new(0, 0, 0), 0.12), "Warn")
-	disk(model, c, M.CircleDiameter - 3.2, topY + 0.05, matColor, "InnerArea")
-	-- центральный круг 10 футов
-	disk(model, c, M.CenterCircle + 0.3, topY + 0.06, Color3.fromRGB(245, 245, 245), "CenterLine")
-	disk(model, c, M.CenterCircle, topY + 0.07, accent, "Center")
-	-- стартовые линии: зелёная и красная, 3 фута, в 1 футе друг от друга
-	part({
-		Name = "StartGreen",
-		Size = Vector3.new(3, 0.04, 0.16),
-		CFrame = CFrame.new(c + Vector3.new(0, topY + 0.09, -0.5)),
-		Color = Color3.fromRGB(30, 170, 60),
-		CanCollide = false, CanQuery = false, CanTouch = false,
-		Material = Enum.Material.Neon,
-		Parent = model,
-	})
-	part({
-		Name = "StartRed",
-		Size = Vector3.new(3, 0.04, 0.16),
-		CFrame = CFrame.new(c + Vector3.new(0, topY + 0.09, 0.5)),
-		Color = Color3.fromRGB(220, 30, 30),
-		CanCollide = false, CanQuery = false, CanTouch = false,
-		Material = Enum.Material.Neon,
-		Parent = model,
-	})
-	-- логотип школы по углам ковра
-	for i, off in ipairs({ Vector3.new(-15.5, 0, -15.5), Vector3.new(15.5, 0, 15.5) }) do
-		local logo = part({
-			Name = "Logo" .. i,
-			Size = Vector3.new(9, 0.02, 3),
-			CFrame = CFrame.new(c + off + Vector3.new(0, topY + 0.02, 0)) * CFrame.Angles(0, math.rad(i == 1 and 45 or -135), 0),
-			Transparency = 1,
-			CanCollide = false, CanQuery = false, CanTouch = false,
+	local white = RGB(232, 230, 224)
+	-- граница 28 футов и центральный круг 10 футов — тонкие белые линии, как на настоящем ковре
+	disk(model, c, M.CircleDiameter + 0.34, topY + 0.01, white, "Boundary")
+	disk(model, c, M.CircleDiameter, topY + 0.02, matColor, "Inner")
+	disk(model, c, M.CenterCircle + 0.22, topY + 0.03, white, "CenterLine")
+	disk(model, c, M.CenterCircle, topY + 0.04, matColor, "Center")
+	-- стартовые линии: зелёная и красная
+	for _, d in ipairs({ { "StartGreen", -0.5, RGB(40, 140, 60) }, { "StartRed", 0.5, RGB(178, 40, 36) } }) do
+		part({
+			Name = d[1],
+			Size = V(3, 0.02, 0.16),
+			CFrame = CFrame.new(c + V(0, topY + 0.05, d[2])),
+			Color = d[3],
+			Material = VINYL,
+			CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
 			Parent = model,
 		})
-		label(logo, Enum.NormalId.Top, schoolName, accent)
 	end
-	-- столик секретаря
-	local tbl = part({
-		Name = "ScoreTable",
-		Size = Vector3.new(10, 3, 2.5),
-		CFrame = CFrame.new(c + Vector3.new(0, 1.5, M.Size / 2 + 4)),
-		Color = Color3.fromRGB(40, 40, 46),
+	-- логотип школы в углу (приглушённый, как напечатанный на виниле)
+	local logo = part({
+		Name = "Logo",
+		Size = V(8, 0.02, 2.4),
+		CFrame = CFrame.new(c + V(-15.5, topY + 0.02, -15.5)) * CFrame.Angles(0, math.rad(45), 0),
+		Transparency = 1,
+		CanCollide = false, CanQuery = false, CanTouch = false,
 		Parent = model,
 	})
-	label(tbl, Enum.NormalId.Front, "MAT " .. index, Color3.fromRGB(255, 255, 255))
-	return CFrame.new(c + Vector3.new(0, topY, 0))
+	label(logo, Enum.NormalId.Top, schoolName, accent:Lerp(matColor, 0.35))
+	-- столик секретаря: стол на ножках со скатертью
+	local tblPos = c + V(0, 0, M.Size / 2 + 4)
+	local top = part({
+		Name = "ScoreTable",
+		Size = V(9, 0.25, 2.6),
+		CFrame = CFrame.new(tblPos + V(0, 2.6, 0)),
+		Color = RGB(120, 92, 64),
+		Material = Enum.Material.Wood,
+		Parent = model,
+	})
+	local skirt = part({
+		Name = "Skirt",
+		Size = V(9, 2.3, 0.1),
+		CFrame = CFrame.new(tblPos + V(0, 1.4, -1.25)),
+		Color = RGB(40, 42, 50),
+		Material = Enum.Material.Fabric,
+		Parent = model,
+	})
+	label(skirt, Enum.NormalId.Front, "MAT " .. index, RGB(210, 210, 210))
+	local _ = top
+	return CFrame.new(c + V(0, topY, 0))
+end
+
+local function buildRoom(folder, width, depth, h)
+	-- стены: светлый крашеный блок + маты по низу
+	local wallColor = RGB(214, 208, 194)
+	local wallMat = Enum.Material.Concrete
+	local walls = {
+		{ "WallN", V(width, h, 2), CFrame.new(0, h / 2, -depth / 2) },
+		{ "WallS", V(width, h, 2), CFrame.new(0, h / 2, depth / 2) },
+		{ "WallW", V(2, h, depth), CFrame.new(-width / 2, h / 2, 0) },
+		{ "WallE", V(2, h, depth), CFrame.new(width / 2, h / 2, 0) },
+	}
+	for _, w in ipairs(walls) do
+		part({ Name = w[1], Size = w[2], CFrame = w[3], Color = wallColor, Material = wallMat, Parent = folder })
+	end
+	-- маты на стенах (синие, до 7 студов)
+	local padCol = RGB(38, 56, 92)
+	part({ Name = "PadN", Size = V(width - 4, 7, 0.5), CFrame = CFrame.new(0, 3.5, -depth / 2 + 1.25), Color = padCol, Material = PAD, Parent = folder })
+	part({ Name = "PadW", Size = V(0.5, 7, depth - 4), CFrame = CFrame.new(-width / 2 + 1.25, 3.5, 0), Color = padCol, Material = PAD, Parent = folder })
+	part({ Name = "PadE", Size = V(0.5, 7, depth - 4), CFrame = CFrame.new(width / 2 - 1.25, 3.5, 0), Color = padCol, Material = PAD, Parent = folder })
+	-- полоса школьного цвета над матами
+	part({ Name = "StripeN", Size = V(width - 4, 1.2, 0.3), CFrame = CFrame.new(0, 8.4, -depth / 2 + 1.1), Color = RGB(110, 32, 42), Material = wallMat, Parent = folder })
+
+	-- потолок и фермы
+	part({ Name = "Ceiling", Size = V(width, 1, depth), CFrame = CFrame.new(0, h + 0.5, 0), Color = RGB(58, 58, 62), Material = Enum.Material.Concrete, Parent = folder })
+	local trussCol = RGB(70, 72, 78)
+	for i = -2, 2 do
+		local z = i * (depth / 5)
+		part({ Name = "Truss", Size = V(width, 1.2, 0.6), CFrame = CFrame.new(0, h - 2.5, z), Color = trussCol, Material = Enum.Material.Metal, CastShadow = false, Parent = folder })
+		part({ Name = "TrussTop", Size = V(width, 0.5, 0.6), CFrame = CFrame.new(0, h - 0.4, z), Color = trussCol, Material = Enum.Material.Metal, CastShadow = false, Parent = folder })
+	end
+
+	-- баннер школы (ткань)
+	local banner = part({
+		Name = "Banner",
+		Size = V(34, 6, 0.15),
+		CFrame = CFrame.new(0, 20, -depth / 2 + 1.1),
+		Color = RGB(110, 32, 42),
+		Material = Enum.Material.Fabric,
+		Parent = folder,
+	})
+	label(banner, Enum.NormalId.Back, "WOLVES WRESTLING", RGB(226, 190, 90))
+	label(banner, Enum.NormalId.Front, "WOLVES WRESTLING", RGB(226, 190, 90))
+
+	-- деревянные трибуны вдоль южной стены: подступенок + сиденье
+	local rows = 6
+	for row = 0, rows - 1 do
+		local y = 1.4 * (row + 1)
+		local z = depth / 2 - 26 + row * 3.2
+		part({
+			Name = "Riser" .. row,
+			Size = V(width - 24, y - 0.3, 3.2),
+			CFrame = CFrame.new(0, (y - 0.3) / 2, z),
+			Color = RGB(52, 52, 56),
+			Material = Enum.Material.Metal,
+			Parent = folder,
+		})
+		part({
+			Name = "Seat" .. row,
+			Size = V(width - 24, 0.3, 1.4),
+			CFrame = CFrame.new(0, y - 0.15, z - 0.8),
+			Color = RGB(184, 140, 92),
+			Material = Enum.Material.WoodPlanks,
+			Parent = folder,
+		})
+	end
+end
+
+local function buildLights(folder, width, depth, h)
+	-- светильники «хай-бэй»: тёмный корпус, небольшой рассеиватель, свет вниз с тенями
+	for i = -2, 2 do
+		for j = -1, 1 do
+			local pos = V(i * (width / 5), h - 4, j * 30 - 6)
+			part({
+				Name = "LampHousing",
+				Shape = Enum.PartType.Cylinder,
+				Size = V(1.2, 2.6, 2.6),
+				CFrame = CFrame.new(pos + V(0, 0.6, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = RGB(60, 62, 66),
+				Material = Enum.Material.Metal,
+				CanCollide = false,
+				CastShadow = false,
+				Parent = folder,
+			})
+			local diffuser = part({
+				Name = "Lamp",
+				Shape = Enum.PartType.Cylinder,
+				Size = V(0.1, 2.2, 2.2),
+				CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = RGB(255, 246, 228),
+				Material = Enum.Material.SmoothPlastic,
+				CanCollide = false,
+				CastShadow = false,
+				Parent = folder,
+			})
+			local l = Instance.new("SpotLight")
+			l.Face = Enum.NormalId.Left -- у цилиндра «на боку» левая грань смотрит вниз
+			l.Brightness = 2.2
+			l.Range = 52
+			l.Angle = 110
+			l.Shadows = (j == 0) -- тени только от ламп над коврами (дёшево для телефона)
+			l.Color = RGB(255, 241, 220)
+			l.Parent = diffuser
+		end
+	end
+end
+
+local function setupLighting()
+	-- естественный тёплый свет зала, мягкие тени, без пересвета и «сияния»
+	Lighting.ClockTime = 13
+	Lighting.Brightness = 1
+	Lighting.Ambient = RGB(74, 72, 70)
+	Lighting.OutdoorAmbient = RGB(92, 90, 88)
+	Lighting.EnvironmentDiffuseScale = 0.55
+	Lighting.EnvironmentSpecularScale = 0.15
+	Lighting.GlobalShadows = true
+	Lighting.ShadowSoftness = 0.35
+	Lighting.ExposureCompensation = 0.15
+	for _, c in ipairs(Lighting:GetChildren()) do
+		if c:IsA("BloomEffect") or c:IsA("SunRaysEffect") or c:IsA("ColorCorrectionEffect") or c:IsA("DepthOfFieldEffect") then
+			c:Destroy()
+		end
+	end
+	local cc = Instance.new("ColorCorrectionEffect")
+	cc.Name = "GymGrade"
+	cc.Saturation = -0.1
+	cc.Contrast = 0.06
+	cc.Brightness = 0
+	cc.TintColor = RGB(255, 249, 240)
+	cc.Parent = Lighting
+	local bloom = Instance.new("BloomEffect")
+	bloom.Name = "SoftBloom"
+	bloom.Intensity = 0.12
+	bloom.Size = 20
+	bloom.Threshold = 2.2
+	bloom.Parent = Lighting
 end
 
 function Arena.Build(matCount)
@@ -130,92 +287,36 @@ function Arena.Build(matCount)
 	local spacing = Config.Mat.Size + 8
 	local width = spacing * matCount + 30
 	local depth = 110
+	local h = 40
 
-	-- пол (паркет)
+	-- пол (кленовый паркет)
 	part({
 		Name = "Floor",
-		Size = Vector3.new(width, 2, depth),
+		Size = V(width, 2, depth),
 		CFrame = CFrame.new(0, -1, 0),
-		Color = Color3.fromRGB(196, 150, 96),
+		Color = RGB(198, 160, 112),
 		Material = Enum.Material.WoodPlanks,
 		Parent = folder,
 	})
-	-- стены
-	local wallColor = Color3.fromRGB(225, 222, 212)
-	local h = 40
-	part({ Name = "WallN", Size = Vector3.new(width, h, 2), CFrame = CFrame.new(0, h / 2, -depth / 2), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
-	part({ Name = "WallS", Size = Vector3.new(width, h, 2), CFrame = CFrame.new(0, h / 2, depth / 2), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
-	part({ Name = "WallW", Size = Vector3.new(2, h, depth), CFrame = CFrame.new(-width / 2, h / 2, 0), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
-	part({ Name = "WallE", Size = Vector3.new(2, h, depth), CFrame = CFrame.new(width / 2, h / 2, 0), Color = wallColor, Material = Enum.Material.Concrete, Parent = folder })
-	part({ Name = "Ceiling", Size = Vector3.new(width, 1, depth), CFrame = CFrame.new(0, h + 0.5, 0), Color = Color3.fromRGB(70, 70, 78), Parent = folder })
 
-	-- полоса школьных цветов на стенах
-	part({ Name = "StripeN", Size = Vector3.new(width, 3, 0.4), CFrame = CFrame.new(0, 9, -depth / 2 + 1.2), Color = Color3.fromRGB(122, 28, 44), Parent = folder })
-
-	-- баннер
-	local banner = part({
-		Name = "Banner",
-		Size = Vector3.new(60, 8, 0.3),
-		CFrame = CFrame.new(0, 24, -depth / 2 + 1.2),
-		Color = Color3.fromRGB(122, 28, 44),
-		Parent = folder,
-	})
-	label(banner, Enum.NormalId.Back, "WOLVES WRESTLING", Color3.fromRGB(250, 205, 60))
-	label(banner, Enum.NormalId.Front, "WOLVES WRESTLING", Color3.fromRGB(250, 205, 60))
-
-	-- трибуны (ступени) вдоль южной стены
-	for row = 0, 5 do
-		part({
-			Name = "Bleacher" .. row,
-			Size = Vector3.new(width - 20, 1.6 * (row + 1), 4),
-			CFrame = CFrame.new(0, 0.8 * (row + 1), depth / 2 - 26 + row * 4),
-			Color = row % 2 == 0 and Color3.fromRGB(150, 150, 158) or Color3.fromRGB(120, 120, 128),
-			Material = Enum.Material.DiamondPlate,
-			Parent = folder,
-		})
+	local customDecor = workspace:FindFirstChild("GymDecor")
+	if not customDecor then
+		buildRoom(folder, width, depth, h)
+		buildLights(folder, width, depth, h)
 	end
-
-	-- светильники
-	for i = -2, 2 do
-		for j = -1, 1 do
-			local lamp = part({
-				Name = "Lamp",
-				Size = Vector3.new(6, 0.5, 6),
-				CFrame = CFrame.new(i * (width / 5), h - 1, j * 30),
-				Color = Color3.fromRGB(255, 250, 235),
-				Material = Enum.Material.Neon,
-				CanCollide = false,
-				Parent = folder,
-			})
-			local l = Instance.new("SurfaceLight")
-			l.Face = Enum.NormalId.Bottom
-			l.Brightness = 1.4
-			l.Range = 60
-			l.Angle = 120
-			l.Color = Color3.fromRGB(255, 246, 228)
-			l.Parent = lamp
-		end
-	end
-
-	Lighting.ClockTime = 14
-	Lighting.Brightness = 1.5
-	Lighting.Ambient = Color3.fromRGB(110, 106, 100)
-	Lighting.OutdoorAmbient = Color3.fromRGB(130, 128, 122)
-	Lighting.EnvironmentDiffuseScale = 0.4
-	Lighting.EnvironmentSpecularScale = 0.2
-	Lighting.GlobalShadows = true
+	setupLighting()
 
 	local mats = {}
 	local schools = {
-		{ "WOLVES", Color3.fromRGB(122, 28, 44), Color3.fromRGB(250, 205, 60) },
-		{ "TIGERS", Color3.fromRGB(26, 46, 110), Color3.fromRGB(245, 140, 30) },
-		{ "EAGLES", Color3.fromRGB(28, 90, 52), Color3.fromRGB(240, 240, 240) },
-		{ "RAMS", Color3.fromRGB(60, 60, 66), Color3.fromRGB(230, 40, 40) },
+		{ "WOLVES", RGB(104, 30, 40), RGB(226, 190, 90) },
+		{ "TIGERS", RGB(30, 44, 88), RGB(220, 140, 50) },
+		{ "EAGLES", RGB(30, 72, 48), RGB(225, 225, 220) },
+		{ "RAMS", RGB(46, 46, 50), RGB(200, 60, 50) },
 	}
 	local startX = -spacing * (matCount - 1) / 2
 	for i = 1, matCount do
 		local s = schools[(i - 1) % #schools + 1]
-		local center = Vector3.new(startX + (i - 1) * spacing, 0, -8)
+		local center = V(startX + (i - 1) * spacing, 0, -8)
 		mats[i] = buildMat(folder, center, i, s[1], s[2], s[3])
 	end
 

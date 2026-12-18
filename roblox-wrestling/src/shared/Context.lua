@@ -1,27 +1,34 @@
 --!nonstrict
--- Контекстные кнопки. Кнопок всегда шесть, но что они делают — зависит от позиции.
--- Сервер по этой таблице понимает нажатие, а интерфейс по ней же подписывает кнопки,
--- поэтому надпись на кнопке = ровно то, что произойдёт.
+-- Управление «по флоу»: всего ТРИ кнопки, что они делают — решает ситуация.
 --
--- Слоты (клавиатура / телефон):
---   A1 = J (SINGLE)   A2 = K (DOUBLE)   A3 = L (HIGH C)
---   H  = E (HAND)     D1 = Space (SPRAWL, главное «удержание»)   D2 = F (BLOCK)
+--   A (атака)  — главный приём сейчас: проход / дожим / выход снизу / ломка сверху.
+--                 ТАП = рывок (сильнее в «окно»), ДЕРЖАТЬ = давить (драйв) там, где это есть.
+--   D (держать) — защита и контроль: спрол / база / мост / наезд. Почти всегда держится.
+--   H (руки)   — руки и второй приём: захват/отбив/снэп в стойке, тилт, sit-out, granby…
+--
+-- Игра сама выбирает технику по ситуации:
+--   * проход: держишь шею → high crotch, держишь запястье → single, идёшь вбок → single
+--     (под углом), иначе → double;
+--   * защита: под double/high crotch → спрол, под single → даунблок (вовремя нажми D);
+--   * в позициях кнопки подписаны тем, что произойдёт.
 --
 -- Запись слота: { a = "Действие" (нажатие), l = "НАДПИСЬ", hold = "Удержание",
---                 trig = секунд (действие срабатывает, если держать столько), k = вид прохода }
+--                 tap = "НАДПИСЬ ТАПА" (если у кнопки есть и тап, и удержание), k = вид прохода }
+-- У кнопки с тапом и удержанием в позициях действие срабатывает на КОРОТКИЙ тап (< TapMax),
+-- а долгое нажатие — только удержание.
 --
 -- Роли в позициях: o — атакующий/верхний (у кого контроль), d — защищающийся/нижний.
 
 local Context = {}
 
-Context.Slots = { "A1", "A2", "A3", "H", "D1", "D2" }
-Context.ShotSlot = { A1 = "SingleLeg", A2 = "DoubleLeg", A3 = "HighCrotch" }
-Context.SlotOfShot = { SingleLeg = "A1", DoubleLeg = "A2", HighCrotch = "A3" }
-Context.Keys = { A1 = "J", A2 = "K", A3 = "L", H = "E", D1 = "Space", D2 = "F" }
+Context.Slots = { "A", "D", "H" }
+Context.Keys = { A = "J", D = "Space", H = "E" }
+Context.TapMax = 0.22
 
 local SHORT = { SingleLeg = "SINGLE", DoubleLeg = "DOUBLE", HighCrotch = "HIGH C" }
+Context.ShotShort = SHORT
 
--- Названия позиций для баннера
+-- Названия позиций
 Context.StateName = {
 	Neutral = "NEUTRAL",
 	Leg = "LEG ATTACK",
@@ -41,14 +48,43 @@ function Context.Sway(t, seed)
 	return 0.75 * math.sin(t * 3.9 + seed) + 0.25 * math.sin(t * 8.7 + seed * 2.3)
 end
 
--- info: { sub = поза нижнего, kind = вид прохода, grip, oppGrip, oppReaching, oppSnapping }
+-- Какой проход получится (одинаково на сервере и в предсказании клиента).
+-- lateral — скорость вбок относительно соперника (студ/с).
+function Context.PickShot(grip, lateral)
+	if grip == "Collar" then
+		return "HighCrotch"
+	elseif grip == "Wrist" then
+		return "SingleLeg"
+	elseif math.abs(lateral or 0) > 2.5 then
+		return "SingleLeg"
+	end
+	return "DoubleLeg"
+end
+
+-- Какая защита нужна против прохода (у которой окно шире)
+function Context.PickDefense(shotDef)
+	if not shotDef then
+		return "Sprawl"
+	end
+	local best, size = "Sprawl", -1
+	for name, win in pairs(shotDef.defense) do
+		if win.early - win.late > size then
+			best, size = name, win.early - win.late
+		end
+	end
+	return best
+end
+
+-- Следующая проводка при «связке» в позиции ноги
+Context.ChainNext = { SingleLeg = "DoubleLeg", DoubleLeg = "SingleLeg", HighCrotch = "DoubleLeg" }
+
+-- info: { sub, kind, grip, oppGrip, oppReaching, oppSnapping, shot (какой проход выйдет),
+--         oppShot (какой проход идёт на тебя), cradle (окно колыбели открыто) }
 function Context.Get(state, role, info)
 	info = info or {}
 	local s = {}
 	if state == "Neutral" then
-		s.A1 = { a = "SingleLeg", l = "SINGLE", hold = "Drive" }
-		s.A2 = { a = "DoubleLeg", l = "DOUBLE", hold = "Drive" }
-		s.A3 = { a = "HighCrotch", l = "HIGH C", hold = "Drive" }
+		s.A = { a = "Shoot", l = SHORT[info.shot or "DoubleLeg"], hold = "Drive" }
 		local hl = "TIE UP"
 		if info.oppSnapping then
 			hl = "CLEAR"
@@ -64,115 +100,139 @@ function Context.Get(state, role, info)
 			hl = "WRIST"
 		end
 		s.H = { a = "Hand", l = hl }
-		s.D1 = { a = "Sprawl", l = "SPRAWL", hold = "SprawlHold" }
-		s.D2 = { a = "Downblock", l = "BLOCK", hold = "BlockHold" }
+		local dl = "SPRAWL"
+		if info.oppShot == "SingleLeg" then
+			dl = "BLOCK"
+		end
+		s.D = { a = "Defend", l = dl, hold = "DefHold" }
 	elseif state == "Leg" then
 		if role == "o" then
-			for slot, shot in pairs(Context.ShotSlot) do
-				if shot == info.kind then
-					s[slot] = { hold = "Drive", l = "DRIVE" }
-				else
-					s[slot] = { a = "Chain", l = "→" .. SHORT[shot], k = shot }
-				end
-			end
+			s.A = { hold = "Drive", l = "DRIVE", a = "Chain", tap = "FINISH", k = Context.ChainNext[info.kind or "DoubleLeg"] }
 		else
-			s.D1 = { hold = "HipsBack", l = "HIPS BACK" }
-			s.D2 = { a = "Whizzer", l = "WHIZZER" }
+			s.D = { hold = "HipsBack", l = "HIPS BACK" }
+			s.A = { a = "Whizzer", l = "WHIZZER" }
 		end
 	elseif state == "Front" then
 		if role == "o" then
-			s.D1 = { hold = "Pressure", l = "SPRAWL ON" }
-			s.H = { a = "SpinBehind", l = "GO BEHIND" }
-			s.D2 = { a = "Release", l = "LET GO" }
+			s.D = { hold = "Pressure", l = "SPRAWL ON" }
+			s.A = { a = "SpinBehind", l = "GO BEHIND" }
+			s.H = { a = "Release", l = "LET GO" }
 		else
-			s.D1 = { hold = "HeadUp", l = "HEAD UP" }
+			s.D = { hold = "HeadUp", l = "HEAD UP" }
+			s.A = { a = "ReShot", l = "RE-SHOT", k = "DoubleLeg" }
 			s.H = { a = "ClearHead", l = "CLEAR HEAD" }
-			for slot, shot in pairs(Context.ShotSlot) do
-				s[slot] = { a = "ReShot", l = "RE-" .. SHORT[shot], k = shot }
-			end
 		end
 	elseif state == "Mat" then
 		local sub = info.sub or "Base"
 		if role == "o" then
-			s.A3 = { a = "Cradle", l = "CRADLE" }
-			s.H = { trig = 0.5, a = "Cut", l = "CUT (HOLD)" }
 			if sub == "Base" then
-				s.A1 = { a = "Breakdown", l = "BREAK DOWN" }
-				s.D1 = { hold = "Ride", l = "RIDE" }
-				s.D2 = { a = "Tilt", l = "TILT" }
+				s.D = { hold = "Ride", l = "RIDE" }
+				s.A = { a = "Breakdown", l = "BREAK DOWN" }
+				s.H = { a = "Tilt", l = "TILT" }
 			elseif sub == "Flat" then
-				s.A2 = { a = "HalfNelson", l = "HALF" }
-				s.D1 = { hold = "Ride", l = "RIDE" }
-				s.D2 = { a = "Tilt", l = "TILT" }
+				s.D = { hold = "Ride", l = "RIDE" }
+				s.A = { a = "HalfNelson", l = "HALF NELSON" }
+				s.H = { a = "Tilt", l = "TILT" }
 			elseif sub == "Up" then
-				s.D1 = { hold = "Lock", l = "LOCK HANDS" }
-				s.D2 = { a = "MatReturn", l = "MAT RETURN" }
-				s.A3 = nil
+				s.D = { hold = "Lock", l = "LOCK HANDS" }
+				s.A = { a = "MatReturn", l = "MAT RETURN" }
 			elseif sub == "Sit" then
-				s.A1 = { a = "Breakdown", l = "RE-CHOP" }
-				s.D1 = { hold = "Ride", l = "RIDE" }
+				s.D = { hold = "Ride", l = "RIDE" }
+				s.A = { a = "Breakdown", l = "RE-CHOP" }
+			end
+			-- нога соперника «сложена» — колыбель прямо сейчас
+			if info.cradle and sub ~= "Up" then
+				s.A = { a = "Cradle", l = "CRADLE!" }
 			end
 		else
 			if sub == "Base" then
-				s.A1 = { a = "StandUp", l = "STAND UP" }
-				s.A2 = { a = "SitOut", l = "SIT-OUT" }
-				s.A3 = { a = "Switch", l = "SWITCH" }
-				s.H = { a = "HandControl", l = "HANDS" }
-				s.D1 = { hold = "Base", l = "BASE" }
-				s.D2 = { a = "Granby", l = "GRANBY" }
+				s.D = { hold = "Base", l = "BASE" }
+				s.A = { a = "StandUp", l = "STAND UP" }
+				s.H = { a = "SitOut", l = "SIT-OUT" }
 			elseif sub == "Flat" then
-				s.D1 = { hold = "BuildUp", l = "BUILD UP" }
-				s.H = { a = "HandControl", l = "HANDS" }
+				s.D = { hold = "BuildUp", l = "BUILD UP" }
+				s.A = { a = "HandControl", l = "FIGHT HANDS" }
 			elseif sub == "Up" then
-				s.H = { a = "CutHands", l = "CUT HANDS" }
-				s.D1 = { hold = "Post", l = "HIP OUT" }
-				s.D2 = { a = "Granby", l = "GRANBY" }
+				s.D = { hold = "Post", l = "HIP OUT" }
+				s.A = { a = "CutHands", l = "CUT HANDS" }
+				s.H = { a = "Granby", l = "GRANBY" }
 			elseif sub == "Sit" then
-				s.A2 = { a = "TurnIn", l = "TURN IN" }
-				s.A3 = { a = "Switch", l = "SWITCH" }
-				s.H = { a = "HandControl", l = "HANDS" }
-				s.D1 = { hold = "Base", l = "BASE" }
+				s.D = { hold = "Base", l = "BASE" }
+				s.A = { a = "TurnIn", l = "TURN IN" }
+				s.H = { a = "Switch", l = "SWITCH" }
 			end
 		end
 	elseif state == "Exposure" then
 		if role == "o" then
-			s.D1 = { hold = "Sink", l = "SINK IT" }
+			s.D = { hold = "Sink", l = "SINK IT" }
 		else
-			s.D1 = { hold = "Bridge", l = "BRIDGE" }
-			s.D2 = { a = "HipHeist", l = "HIP HEIST" }
+			s.D = { hold = "Bridge", l = "BRIDGE" }
+			s.A = { a = "HipHeist", l = "HIP HEIST" }
 		end
 	end
 	return s
 end
 
--- Понятная подпись позиции для баннера («что сейчас происходит и кто кого»)
+-- Шкала момента: что значат её концы именно сейчас (слева — твоя цель, справа — его)
+function Context.MeterGoals(state, role, info)
+	info = info or {}
+	local o, d
+	if state == "Leg" then
+		o, d = "TAKEDOWN", "SPRAWL OUT"
+	elseif state == "Front" then
+		o, d = "GO BEHIND", "HEAD OUT"
+	elseif state == "Mat" then
+		local sub = info.sub or "Base"
+		if sub == "Up" then
+			o, d = "MAT RETURN", "ESCAPE"
+		elseif sub == "Flat" then
+			o, d = "TURN HIM", "BUILD UP"
+		elseif sub == "Sit" then
+			o, d = "BREAK DOWN", "ESCAPE"
+		else
+			o, d = "BREAK DOWN", "GET UP"
+		end
+	elseif state == "Exposure" then
+		o, d = "PIN", "OFF BACK"
+	else
+		return nil, nil
+	end
+	if role == "o" then
+		return o, d
+	end
+	return d, o
+end
+
+-- Короткая подсказка «что делать сейчас» (одна строка)
 function Context.Banner(state, role, info)
 	info = info or {}
 	if state == "Leg" then
-		return role == "o" and ("YOU HAVE THE LEG — HOLD DRIVE") or ("HE HAS YOUR LEG — HIPS BACK!")
+		return role == "o" and "YOU HAVE HIS LEG" or "HE HAS YOUR LEG"
 	elseif state == "Front" then
-		return role == "o" and "YOU HAVE HIS HEAD — GO BEHIND" or "HE HAS YOUR HEAD — HEAD UP!"
+		return role == "o" and "YOU HAVE HIS HEAD" or "HE HAS YOUR HEAD"
 	elseif state == "Mat" then
 		local sub = info.sub or "Base"
 		if role == "o" then
-			if sub == "Flat" then
-				return "TOP · HE'S FLAT — TURN HIM (HALF)"
+			if info.cradle and sub ~= "Up" then
+				return "CRADLE CHANCE!"
+			elseif sub == "Flat" then
+				return "TOP · HE'S FLAT"
 			elseif sub == "Up" then
-				return "TOP · HE'S STANDING — MAT RETURN!"
+				return "TOP · HE'S STANDING"
 			end
-			return "TOP · RIDE & BREAK HIM DOWN"
+			return "TOP"
 		else
 			if sub == "Flat" then
-				return "BOTTOM · FLAT — BUILD UP!"
+				return "BOTTOM · FLAT"
 			elseif sub == "Up" then
-				return "BOTTOM · UP — CUT HANDS = ESCAPE"
+				return "BOTTOM · ON YOUR FEET"
 			elseif sub == "Sit" then
-				return "BOTTOM · SAT OUT — TURN IN / SWITCH"
+				return "BOTTOM · SAT OUT"
 			end
-			return "BOTTOM · GET OUT: STAND UP / SIT-OUT / SWITCH"
+			return "BOTTOM"
 		end
 	elseif state == "Exposure" then
-		return role == "o" and "HE'S ON HIS BACK — SINK IT!" or "ON YOUR BACK — BRIDGE!"
+		return role == "o" and "HE'S ON HIS BACK" or "ON YOUR BACK!"
 	end
 	return Context.StateName[state] or ""
 end

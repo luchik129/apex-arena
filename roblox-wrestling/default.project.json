@@ -21,6 +21,16 @@
       "StarterCharacterScripts": {
         "$path": "src/character"
       }
+    },
+    "Lighting": {
+      "$properties": {
+        "Technology": "Future",
+        "Brightness": 1,
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.35,
+        "EnvironmentDiffuseScale": 0.55,
+        "EnvironmentSpecularScale": 0.15
+      }
     }
   }
 }

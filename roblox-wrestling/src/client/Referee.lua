@@ -108,7 +108,8 @@ function Referee:Make(id)
 	local bb = Instance.new("BillboardGui")
 	bb.Size = UDim2.fromOffset(160, 60)
 	bb.StudsOffset = V(0, 3.2, 0)
-	bb.AlwaysOnTop = true
+	bb.AlwaysOnTop = false
+	bb.Enabled = false -- всё важное показывает интерфейс; над судьёй ничего не висит
 	bb.Adornee = parts.Head
 	bb.Parent = model
 	local tl = Instance.new("TextLabel")
@@ -252,11 +253,11 @@ function Referee:Target(r, id, now)
 		end
 		local perp = line.Unit:Cross(Vector3.yAxis)
 		local c = V(center.X, ground, center.Z)
-		local dist = (st == "Neutral") and 7 or 5.5
+		local dist = (st == "Neutral") and 8.5 or 6
 		local s1 = mid + perp * dist
 		local s2 = mid - perp * dist
 		local better = ((s1 - c).Magnitude < (s2 - c).Magnitude) and 1 or -1
-		if better ~= r.side and math.abs((s1 - c).Magnitude - (s2 - c).Magnitude) > 3 then
+		if better ~= r.side and math.abs((s1 - c).Magnitude - (s2 - c).Magnitude) > 6 then
 			r.side = better
 		end
 		target = mid + perp * dist * r.side
@@ -268,8 +269,8 @@ function Referee:Target(r, id, now)
 			target = c + fromC.Unit * lim
 		end
 	end
-	-- не наступать на борцов
-	for _, p in ipairs({ pa, pb }) do
+	-- не наступать на борцов (в конце матча он стоит между ними и держит руку победителя)
+	for _, p in ipairs((st == "Over") and {} or { pa, pb }) do
 		local d = flat(target - p)
 		if d.Magnitude < 3.2 then
 			target = p + (d.Magnitude > 0.05 and d.Unit or V(1, 0, 0)) * 3.2
@@ -382,6 +383,18 @@ function Referee:GesturePose(r, base, now, a, b, vs)
 	return pseudo
 end
 
+-- полупрозрачность судьи, когда он перекрывает камеру
+function Referee:SetFade(id, alpha)
+	local r = id and self.refs[id]
+	if not r or r.fade == alpha then
+		return
+	end
+	r.fade = alpha
+	for _, p in ipairs(r.list) do
+		p.LocalTransparencyModifier = alpha
+	end
+end
+
 -- где сейчас судья (для камеры)
 function Referee:Position(id)
 	local r = id and self.refs[id]
@@ -417,13 +430,31 @@ function Referee:Step(r, dt, now, partsOut, cfsOut)
 	if not r.pos then
 		r.pos = target
 	end
-	-- движение: разгон/торможение к цели
+	-- «ленивая» цель: судья не переминается за каждым шагом борцов, а переходит,
+	-- только когда точка обзора заметно ушла (или он слишком близко к борцам / сменилась поза)
+	local vsr = self.visuals.vs[r.id]
+	local stName = vsr and vsr.state or "Neutral"
+	local slack = (stName == "Neutral") and 5.0 or ((stName == "Trans" or stName == "Leg" or stName == "Front") and 3.0 or 1.6)
+	local tooClose = false
+	if a and b and r.goal and posture ~= "RefKneel" and posture ~= "RefProne" and stName ~= "Over" then
+		for _, p in ipairs({ rootPos(a), rootPos(b) }) do
+			if flat(r.goal and (r.goal - p) or Vector3.zero).Magnitude < 2.8 then
+				tooClose = true
+			end
+		end
+	end
+	if not r.goal or flat(target - r.goal).Magnitude > slack or posture ~= r.goalPosture or tooClose then
+		r.goal = target
+		r.goalPosture = posture
+	end
+	target = V(r.goal.X, target.Y, r.goal.Z)
+	-- движение: спокойный разгон/торможение к цели
 	local to = flat(target - r.pos)
 	local d = to.Magnitude
-	local maxSpeed = (d > 6) and 13 or 9
-	local desired = (d > 0.25) and to.Unit * math.min(maxSpeed, d * 3) or Vector3.zero
+	local maxSpeed = (d > 8) and 11 or 6
+	local desired = (d > 0.35) and to.Unit * math.min(maxSpeed, d * 1.8) or Vector3.zero
 	local diff = desired - r.vel
-	local step = 32 * dt
+	local step = 16 * dt
 	if diff.Magnitude <= step then
 		r.vel = desired
 	else
@@ -436,7 +467,11 @@ function Referee:Step(r, dt, now, partsOut, cfsOut)
 	if lf.Magnitude > 0.1 then
 		local ty = math.atan2(-lf.X, -lf.Z)
 		local dy = (ty - r.yaw + math.pi) % (2 * math.pi) - math.pi
-		r.yaw = r.yaw + dy * math.min(1, dt * 8)
+		if math.abs(dy) > 0.12 or r.turning then
+			-- поворачивается не постоянно, а когда отвернулся заметно
+			r.turning = math.abs(dy) > 0.03
+			r.yaw = r.yaw + dy * math.min(1, dt * 4)
+		end
 	end
 	local rootCF = CFrame.new(r.pos) * CFrame.Angles(0, r.yaw, 0)
 	if posture ~= r.posture then

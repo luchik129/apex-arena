@@ -68,7 +68,7 @@ end)
 hud:OnSlot(function(slot, down)
 	controller:Slot(slot, down)
 end)
-hud:SetVisuals(visuals)
+hud:SetVisuals(visuals, controller)
 
 local function toggleCam()
 	local mode = cameraRig:ToggleMode()

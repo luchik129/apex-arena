@@ -1,12 +1,11 @@
 --!nonstrict
--- Интерфейс.
---  * 6 контекстных кнопок (A1 A2 A3 H D1 D2): надпись = ровно то, что сделает кнопка сейчас,
---    метка HOLD — у кнопок, которые надо держать; «NOW!» — когда открыто окно для рывка.
---  * Кольцо тайминга на лучшей защите, когда соперник проходит.
---  * Баннер позиции («HE HAS YOUR LEG — HIPS BACK!»), шкала борьбы с маятником окна.
---  * Табло: очки, период и время, выносливость, предупреждения за пассивность.
---  * Крупные подписи действий соперника его цветом, лента событий, счёт ниар-фолла.
---  * Окно выбора позиции (Top / Bottom / Neutral / Defer).
+-- Интерфейс (минимум на экране, всё по ситуации).
+--  * 3 кнопки: A (атака), D (держать), H (руки). Пустые прячутся, надпись = что произойдёт.
+--  * Одна шкала момента — появляется только в позиции и подписана целями именно этой позиции
+--    («TAKEDOWN ◀ ▶ SPRAWL OUT»), на спине превращается в шкалу «лопатки к ковру».
+--  * Одна строка-подсказка «что делать»: «HOLD DRIVE · TAP FINISH when green».
+--  * Кольцо тайминга на D, когда соперник проходит; кольцо «окна» на кнопке приёма в позициях.
+--  * Табло, выбор позиции, крупные надписи очков.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -88,12 +87,9 @@ end
 -- Раскладка кнопок: центр (в «юнитах» от правого нижнего угла), размер в юнитах.
 -- Юнит = 12% высоты экрана на телефоне (не больше 90px), на ПК меньше. Меняй тут, если неудобно.
 HUD.Layout = {
-	{ slot = "D1", x = 1.0, y = 1.0, size = 1.35, color = Color3.fromRGB(40, 110, 220) },
-	{ slot = "D2", x = 2.55, y = 0.72, size = 1.05, color = Color3.fromRGB(40, 150, 200) },
-	{ slot = "A2", x = 2.3, y = 2.12, size = 1.05, color = Color3.fromRGB(205, 50, 50) },
-	{ slot = "A1", x = 1.0, y = 2.6, size = 1.0, color = Color3.fromRGB(225, 110, 40) },
-	{ slot = "A3", x = 3.5, y = 1.75, size = 0.95, color = Color3.fromRGB(190, 60, 120) },
-	{ slot = "H", x = 3.9, y = 0.65, size = 1.1, color = Color3.fromRGB(60, 160, 90) },
+	{ slot = "D", x = 1.05, y = 1.05, size = 1.5, color = Color3.fromRGB(46, 96, 170) },
+	{ slot = "A", x = 2.45, y = 2.1, size = 1.25, color = Color3.fromRGB(176, 58, 46) },
+	{ slot = "H", x = 2.95, y = 0.8, size = 1.05, color = Color3.fromRGB(58, 128, 84) },
 }
 
 local KIND_COLORS = {
@@ -171,8 +167,9 @@ function HUD.new()
 	return self
 end
 
-function HUD:SetVisuals(visuals)
+function HUD:SetVisuals(visuals, controller)
 	self.visuals = visuals
+	self.controller = controller
 end
 
 function HUD:OnSlot(fn)
@@ -365,23 +362,14 @@ end
 -- Позиция: баннер, шкала борьбы, контроль рук, ниар-фолл
 ------------------------------------------------------------------------------------------
 function HUD:BuildPosition()
-	self.banner = text(self.gui, {
-		Name = "Banner",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 76),
-		Size = UDim2.fromOffset(520, 26),
-		Text = "",
-	})
-	textStroke(self.banner, 2, 0.2)
-
-	-- шкала контроля рук (нейтраль)
+	-- маленькая полоска контроля рук (только в стойке, под табло)
 	local bar = frame(self.gui, {
 		Name = "AdvBar",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 106),
-		Size = UDim2.fromOffset(300, 10),
+		Position = UDim2.new(0.5, 0, 0, 74),
+		Size = UDim2.fromOffset(200, 6),
 		BackgroundColor3 = Color3.fromRGB(30, 30, 36),
-		BackgroundTransparency = 0.2,
+		BackgroundTransparency = 0.35,
 	})
 	corner(bar)
 	self.advBar = bar
@@ -392,78 +380,89 @@ function HUD:BuildPosition()
 		BackgroundColor3 = Config.Colors.SingletA,
 	})
 	corner(self.advFill)
-	frame(bar, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 1, 6), BackgroundColor3 = WHITE })
 	self.gripText = text(self.gui, {
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 119),
-		Size = UDim2.fromOffset(360, 15),
+		Position = UDim2.new(0.5, 0, 0, 83),
+		Size = UDim2.fromOffset(300, 13),
 		Font = FONT2,
-		TextTransparency = 0.1,
-		Text = "HAND CONTROL",
+		TextTransparency = 0.2,
+		Text = "",
 	})
-	textStroke(self.gripText, 1.5, 0.4)
+	textStroke(self.gripText, 1.2, 0.5)
 
-	-- шкала борьбы в позиции: слева — ты, справа — он. Маятник показывает «окно».
-	local mb = frame(self.gui, {
-		Name = "Battle",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 106),
-		Size = UDim2.fromOffset(340, 22),
-		BackgroundColor3 = Color3.fromRGB(30, 30, 36),
-		BackgroundTransparency = 0.15,
+	-- шкала момента: ниже центра экрана, рядом с борцами
+	local holder = frame(self.gui, {
+		Name = "Moment",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0.83, 0),
+		Size = UDim2.fromOffset(380, 64),
+		BackgroundTransparency = 1,
 		Visible = false,
 	})
-	corner(mb, UDim.new(0, 6))
-	self.battle = mb
+	self.moment = holder
+	self.situation = text(holder, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.new(1, 0, 0, 20),
+		Text = "",
+	})
+	textStroke(self.situation, 2, 0.3)
+	local mb = frame(holder, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 24),
+		Size = UDim2.new(1, 0, 0, 14),
+		BackgroundColor3 = Color3.fromRGB(24, 24, 28),
+		BackgroundTransparency = 0.25,
+	})
+	corner(mb)
+	self.meterBar = mb
+	self.meterStroke = stroke(mb, 2, WHITE, 0.7)
 	self.mineFill = frame(mb, {
 		Size = UDim2.fromScale(0.5, 1),
-		BackgroundColor3 = Color3.fromRGB(80, 200, 120),
+		BackgroundColor3 = Color3.fromRGB(90, 190, 120),
 	})
-	corner(self.mineFill, UDim.new(0, 6))
-	frame(mb, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 1, 6), BackgroundColor3 = WHITE, BackgroundTransparency = 0.3 })
-	self.meterText = text(mb, {
-		Size = UDim2.fromScale(1, 0.8),
-		Position = UDim2.fromScale(0, 0.1),
+	corner(self.mineFill)
+	-- отметки (для спины: 45° = ниар-фолл, край = туше)
+	self.mark1 = frame(mb, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 1, 6), BackgroundColor3 = WHITE, BackgroundTransparency = 0.3 })
+	self.mark2 = frame(mb, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.95, 0.5), Size = UDim2.new(0, 2, 1, 6), BackgroundColor3 = Color3.fromRGB(255, 210, 80), Visible = false })
+	self.goalL = text(holder, {
+		Position = UDim2.new(0, 0, 0, 40),
+		Size = UDim2.new(0.5, -4, 0, 14),
 		Font = FONT2,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Color3.fromRGB(150, 235, 170),
 		Text = "",
 	})
-	textStroke(self.meterText, 1.5, 0.3)
-	-- маятник окна
-	local sw = frame(self.gui, {
-		Name = "Sway",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 131),
-		Size = UDim2.fromOffset(220, 12),
-		BackgroundColor3 = Color3.fromRGB(30, 30, 36),
-		BackgroundTransparency = 0.3,
-		Visible = false,
-	})
-	corner(sw)
-	self.sway = sw
-	local op = Config.Battle and Config.Battle.Opening or 0.45
-	local zw = (1 - op) / 2
-	self.zoneL = frame(sw, { Size = UDim2.fromScale(zw, 1), BackgroundColor3 = Color3.fromRGB(80, 200, 120), BackgroundTransparency = 0.4 })
-	corner(self.zoneL)
-	self.zoneR = frame(sw, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromScale(zw, 1), BackgroundColor3 = Color3.fromRGB(220, 80, 80), BackgroundTransparency = 0.4 })
-	corner(self.zoneR)
-	self.needle = frame(sw, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 6, 1, 8), BackgroundColor3 = WHITE })
-	corner(self.needle, UDim.new(0, 3))
-	self.swayText = text(self.gui, {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 145),
-		Size = UDim2.fromOffset(300, 14),
+	textStroke(self.goalL, 1.2, 0.4)
+	self.goalR = text(holder, {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 40),
+		Size = UDim2.new(0.5, -4, 0, 14),
 		Font = FONT2,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextColor3 = Color3.fromRGB(255, 150, 120),
 		Text = "",
-		Visible = false,
 	})
-	textStroke(self.swayText, 1.5, 0.3)
+	textStroke(self.goalR, 1.2, 0.4)
+
+	-- подсказка «что делать» (над кнопками, у правого края)
+	self.prompt = text(self.gui, {
+		Name = "Prompt",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -14, 1, -250),
+		Size = UDim2.fromOffset(340, 18),
+		Font = FONT2,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = "",
+	})
+	textStroke(self.prompt, 1.5, 0.3)
 
 	-- счёт ниар-фолла
 	self.nf = text(self.gui, {
 		Name = "NearFall",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.24),
-		Size = UDim2.fromOffset(300, 54),
+		Position = UDim2.fromScale(0.5, 0.22),
+		Size = UDim2.fromOffset(300, 48),
 		Text = "",
 		TextColor3 = Color3.fromRGB(255, 215, 70),
 		Visible = false,
@@ -610,44 +609,41 @@ function HUD:OnEvent(ev)
 	local mine = (ev.w == char)
 	if ev.type == "Fx" then
 		local col = KIND_COLORS[ev.kind] or WHITE
+		-- на экран — только то, что важно: очки, конец, тайминг своей защиты, финт, усталость
 		if ev.kind == "timing" or ev.kind == "tired" then
 			if mine then
 				self:Pop(self.small, ev.text, col, 0.9)
 			end
-		elseif ev.kind == "hand" or ev.kind == "fake" or ev.kind == "move" then
-			self:Pop(self.small, ev.text, col, 0.8)
-		else
-			self:Pop(self.big, ev.text, col, 1.3)
-		end
-		if ev.kind == "score" or ev.kind == "win" or ev.kind == "info" then
-			local who = ev.w and (ev.w == char and "YOU" or (ev.w:GetAttribute("DisplayName") or "HIM")) or nil
-			self:Feed((who and (who .. ": ") or "") .. ev.text, col)
+		elseif ev.kind == "fake" then
+			if string.find(ev.text, "BIT") then
+				self:Pop(self.small, ev.text, col, 0.9)
+			end
+		elseif ev.kind == "score" or ev.kind == "win" or ev.kind == "info" then
+			self:Pop(self.big, ev.text, col, 1.4)
 		end
 	elseif ev.type == "Act" then
 		if not mine and ev.w then
 			local label = CALLOUT[ev.a]
 			if Moves.Shots[ev.a] then
-				self:Pop(self.callout, "HE SHOOTS: " .. label, self:OppColor(), 0.9)
+				self:Pop(self.callout, label, self:OppColor(), 0.8)
 				self:StartRing(ev.a, ev.t0, ev.speed or 1)
 			elseif ev.a == "Fake" then
 				self:Pop(self.callout, "FAKE!", Color3.fromRGB(255, 230, 120), 0.6)
 				self.ring = nil
-			elseif label and (ev.a == "Snap" or ev.a == "Sprawl" or ev.a == "Downblock") then
-				self:Pop(self.callout, label, self:OppColor(), 0.6)
 			end
 		end
 	elseif ev.type == "Mv" then
-		if not mine and ev.w then
+		if not mine and ev.w and ev.ok ~= false then
 			local label = CALLOUT[ev.a] or string.upper(ev.a)
-			self:Pop(self.callout, "HE: " .. label, self:OppColor(), 0.9)
+			self:Pop(self.callout, label, self:OppColor(), 0.8)
 		end
 	elseif ev.type == "Reject" then
 		local b = self.buttons[ev.slot]
 		if b then
 			b.rejectUntil = os.clock() + 0.3
 		end
-		if ev.why and ev.why ~= "" then
-			self:Pop(self.small, ev.why, Color3.fromRGB(255, 120, 120), 0.6)
+		if ev.why == "gassed" then
+			self:Pop(self.small, "TOO TIRED", Color3.fromRGB(255, 140, 60), 0.6)
 		end
 	elseif ev.type == "Choice" then
 		self:ShowChoice(ev)
@@ -761,6 +757,9 @@ function HUD:BuildButtons()
 			item.button.Size = UDim2.fromOffset(u * d.size, u * d.size)
 			item.button.Position = UDim2.new(1, -(d.x * u + 10), 1, -(d.y * u + 10))
 		end
+		if self.prompt then
+			self.prompt.Position = UDim2.new(1, -14, 1, -(2.95 * u + 14))
+		end
 	end
 	layout()
 	if workspace.CurrentCamera then
@@ -786,7 +785,7 @@ function HUD:StartRing(shotName, t0, speed)
 	local contact = t0 + (m.windup + m.shoot) / math.max(speed, 0.1)
 	local win = m.defense[best]
 	self.ring = {
-		slot = (best == "Sprawl") and "D1" or "D2",
+		slot = "D",
 		t0 = t0,
 		contact = contact,
 		pFrom = contact - win.perfect[2],
@@ -939,12 +938,10 @@ function HUD:Update(dt)
 	self.buttonHolder.Visible = wrestling
 	self.scoreboard.Visible = f ~= nil
 	if not wrestling then
-		self.banner.Text = ""
-		self.battle.Visible = false
-		self.sway.Visible = false
-		self.swayText.Visible = false
+		self.moment.Visible = false
 		self.advBar.Visible = false
 		self.gripText.Visible = false
+		self.prompt.Text = ""
 		self.nf.Visible = false
 		return
 	end
@@ -966,10 +963,8 @@ function HUD:Update(dt)
 		side.st.BackgroundColor3 = (s < Config.Stamina.Gassed) and Color3.fromRGB(255, 70, 60)
 			or (s < 40 and Color3.fromRGB(255, 150, 60) or Color3.fromRGB(255, 220, 80))
 	end
-	local mA = (self.myCorner == "A") and char or opp
-	local mB = (self.myCorner == "B") and char or opp
-	stam(mA, self.sideA)
-	stam(mB, self.sideB)
+	stam((self.myCorner == "A") and char or opp, self.sideA)
+	stam((self.myCorner == "B") and char or opp, self.sideB)
 
 	-- позиция и роль
 	local state, role, vs = "Neutral", nil, nil
@@ -982,7 +977,11 @@ function HUD:Update(dt)
 	end
 	local sub = (vs and vs.sub) or f:GetAttribute("Sub")
 	local kind = (vs and vs.kind) or f:GetAttribute("Kind")
-	local info = { sub = sub ~= "" and sub or nil, kind = kind ~= "" and kind or nil }
+	local info = {
+		sub = (sub ~= "" and sub) or nil,
+		kind = (kind ~= "" and kind) or nil,
+		cradle = now < (f:GetAttribute("CradleUntil") or 0),
+	}
 	if state == "Neutral" then
 		info.grip = char:GetAttribute("Grip") or ""
 		info.oppGrip = opp and (opp:GetAttribute("Grip") or "") or ""
@@ -990,122 +989,144 @@ function HUD:Update(dt)
 			local name, t = self.visuals:TrackName(opp)
 			info.oppReaching = (name == "Reach" and t <= Config.Hands.ParryTo)
 			info.oppSnapping = (name == "Snap" and t <= Config.Hands.SnapTime)
+			if name and Moves.Shots[name] then
+				info.oppShot = name
+			end
 		end
+		info.shot = self.controller and self.controller:PredictShot() or "DoubleLeg"
 	end
 	local ctx = Context.Get(state, role, info)
 
-	-- баннер
-	local bannerText = ""
-	local bannerCol = WHITE
-	if state == "Neutral" then
-		bannerText = ""
-	elseif state == "Choice" or state == "Stopped" or state == "Trans" then
-		bannerText = (state == "Choice") and "CHOICE OF POSITION" or ""
-	elseif state == "Over" then
-		bannerText = (f:GetAttribute("Result") or "")
-	else
-		bannerText = Context.Banner(state, role, info)
-		bannerCol = (role == "o") and Color3.fromRGB(130, 255, 160) or Color3.fromRGB(255, 170, 90)
-	end
-	self.banner.Text = bannerText
-	self.banner.TextColor3 = bannerCol
-
-	-- нейтраль: контроль рук + хваты
+	-- стойка: только маленький контроль рук и хваты
 	local neutral = (state == "Neutral")
-	self.advBar.Visible = neutral
-	self.gripText.Visible = neutral
+	local adv = (f:GetAttribute("Adv") or 0)
+	local gripMine = info.grip and info.grip ~= ""
+	local gripHis = info.oppGrip and info.oppGrip ~= ""
+	self.advBar.Visible = neutral and (math.abs(adv) > 4 or gripMine or gripHis)
+	self.gripText.Visible = self.advBar.Visible
 	if neutral then
-		local g1 = (info.grip ~= "" and string.upper(info.grip)) or "—"
-		local g2 = (info.oppGrip ~= "" and string.upper(info.oppGrip)) or "—"
-		self.gripText.Text = "YOU: " .. g1 .. "   ·   HIM: " .. g2
+		local parts = {}
+		if gripMine then
+			table.insert(parts, "YOU: " .. string.upper(info.grip))
+		end
+		if gripHis then
+			table.insert(parts, "HE: " .. string.upper(info.oppGrip))
+		end
+		self.gripText.Text = table.concat(parts, "  ·  ")
 	end
 
-	-- шкала борьбы
-	local battle = (state == "Leg" or state == "Front" or state == "Mat" or state == "Exposure")
-	self.battle.Visible = battle
-	self.sway.Visible = battle
-	self.swayText.Visible = battle
-	local myOpening = false
-	if battle and role then
+	-- шкала момента
+	local battle = (state == "Leg" or state == "Front" or state == "Mat" or state == "Exposure") and role ~= nil
+	self.moment.Visible = battle
+	local myOpening, hisOpening = false, false
+	if battle then
 		local m = f:GetAttribute("Meter") or 0.5
 		self.mShown = self.mShown and (self.mShown + (m - self.mShown) * math.min(1, dt * 10)) or m
 		local mine = (role == "o") and self.mShown or (1 - self.mShown)
+		local gl, gr = Context.MeterGoals(state, role, info)
+		self.situation.Text = Context.Banner(state, role, info)
+		self.situation.TextColor3 = (role == "o") and Color3.fromRGB(170, 240, 190) or Color3.fromRGB(255, 200, 150)
+		self.goalL.Text = "◀ " .. (gl or "")
+		self.goalR.Text = (gr or "") .. " ▶"
 		self.mineFill.Size = UDim2.fromScale(math.clamp(mine, 0, 1), 1)
-		self.mineFill.BackgroundColor3 = mine >= 0.5 and Color3.fromRGB(80, 200, 120) or Color3.fromRGB(230, 120, 60)
-		local goal = ({
-			Leg = { o = "TAKEDOWN ▶", d = "◀ SPRAWL OUT" },
-			Front = { o = "GO BEHIND ▶", d = "◀ GET HEAD OUT" },
-			Mat = { o = "BREAK HIM ▶", d = "◀ GET OUT" },
-			Exposure = { o = "PIN ▶", d = "◀ OFF YOUR BACK" },
-		})[state]
-		self.meterText.Text = string.format("YOU %d%%  ·  %s", math.floor(mine * 100 + 0.5), goal and goal[role] or "")
-		-- маятник: слева — твоё окно
+		local good = mine >= 0.5
+		self.mineFill.BackgroundColor3 = good and Color3.fromRGB(90, 190, 120) or Color3.fromRGB(220, 120, 70)
+		if state == "Exposure" then
+			-- шкала «лопатки к ковру»: отметка ниар-фолла и туше
+			local E = Config.Battle.Exposure
+			local crit = (role == "o") and E.Criteria or (1 - E.Criteria)
+			local pin = (role == "o") and E.Pinned or (1 - E.Pinned)
+			self.mark1.Position = UDim2.fromScale(crit, 0.5)
+			self.mark2.Position = UDim2.fromScale(pin, 0.5)
+			self.mark2.Visible = true
+		else
+			self.mark1.Position = UDim2.fromScale(0.5, 0.5)
+			self.mark2.Visible = false
+		end
+		-- окно: обводка шкалы и кнопок приёма загорается, когда твой момент
 		local sw = Context.Sway(now, f:GetAttribute("Seed") or 0)
 		local mySw = (role == "o") and sw or -sw
-		self.needle.Position = UDim2.fromScale(0.5 - 0.5 * mySw, 0.5)
-		local op = Config.Battle.Opening
-		myOpening = mySw > op
-		local theirs = mySw < -op
-		self.needle.BackgroundColor3 = myOpening and Color3.fromRGB(120, 255, 160) or (theirs and Color3.fromRGB(255, 90, 90) or WHITE)
-		self.swayText.Text = myOpening and "YOUR OPENING — TAP NOW!" or (theirs and "HIS OPENING — HOLD!" or "")
-		self.swayText.TextColor3 = myOpening and Color3.fromRGB(120, 255, 160) or Color3.fromRGB(255, 120, 110)
+		myOpening = mySw > Config.Battle.Opening
+		hisOpening = mySw < -Config.Battle.Opening
+		if myOpening then
+			self.meterStroke.Color = Color3.fromRGB(120, 255, 160)
+			self.meterStroke.Transparency = 0
+		elseif hisOpening then
+			self.meterStroke.Color = Color3.fromRGB(255, 110, 100)
+			self.meterStroke.Transparency = 0.2
+		else
+			self.meterStroke.Color = WHITE
+			self.meterStroke.Transparency = 0.75
+		end
 	end
 
 	-- ниар-фолл
 	local nfT0 = f:GetAttribute("NfT0") or 0
 	if state == "Exposure" and nfT0 > 0 then
-		local secs = math.floor(now - nfT0)
 		self.nf.Visible = true
-		self.nf.Text = "NEAR FALL · " .. tostring(math.max(1, secs))
+		self.nf.Text = "NEAR FALL · " .. tostring(math.max(1, math.floor(now - nfT0)))
 	else
 		self.nf.Visible = false
 	end
 
 	-- кнопки
 	local clock = os.clock()
-	for slot, item in pairs(self.buttons) do
+	local promptParts = {}
+	for _, slot in ipairs(Context.Slots) do
+		local item = self.buttons[slot]
 		local e = ctx[slot]
 		local b = item.button
 		local heldAt = self.heldSlots[slot]
+		b.Visible = e ~= nil
 		if e then
-			local l = e.l or ""
-			item.label.Text = l
-			item.holdTag.Visible = (e.hold ~= nil) or (e.trig ~= nil)
-			item.holdTag.Text = (e.hold and e.a) and "TAP·HOLD" or "HOLD"
-			b.BackgroundTransparency = heldAt and 0 or 0.15
-			item.label.TextTransparency = 0
-			local openTap = battle and myOpening and e.a ~= nil and not e.trig
+			item.label.Text = e.l or ""
+			local both = (e.hold ~= nil and e.a ~= nil)
+			item.holdTag.Visible = e.hold ~= nil
+			item.holdTag.Text = both and (e.tap and ("TAP: " .. e.tap) or "TAP · HOLD") or "HOLD"
+			b.BackgroundTransparency = heldAt and 0.02 or 0.2
+			local tapMove = battle and e.a ~= nil
+			local openTap = tapMove and myOpening
 			item.now.Visible = openTap
 			if heldAt then
+				item.stroke.Color = WHITE
 				item.stroke.Transparency = 0
 				item.stroke.Thickness = 4
 			elseif openTap then
-				item.stroke.Transparency = 0
 				item.stroke.Color = Color3.fromRGB(120, 255, 160)
-				item.stroke.Thickness = 3 + math.sin(clock * 18) * 1.5
+				item.stroke.Transparency = 0
+				item.stroke.Thickness = 3 + math.sin(clock * 16) * 1.2
 			else
-				item.stroke.Transparency = 0.55
 				item.stroke.Color = WHITE
+				item.stroke.Transparency = 0.6
 				item.stroke.Thickness = 2
 			end
-			if e.trig and heldAt then
-				item.fill.Size = UDim2.fromScale(1, math.clamp((clock - heldAt) / e.trig, 0, 1))
-			else
-				item.fill.Size = UDim2.fromScale(1, 0)
-			end
-		else
-			item.label.Text = ""
-			item.holdTag.Visible = false
-			item.now.Visible = false
-			b.BackgroundTransparency = 0.75
-			item.stroke.Transparency = 0.85
 			item.fill.Size = UDim2.fromScale(1, 0)
+			-- подсказка
+			if battle then
+				if e.hold and slot == "D" then
+					table.insert(promptParts, "HOLD " .. (e.l or ""))
+				elseif e.hold then
+					table.insert(promptParts, "HOLD " .. (e.l or "") .. (e.tap and (" · TAP " .. e.tap) or ""))
+				elseif e.a and slot == "A" then
+					table.insert(promptParts, "TAP " .. (e.l or "") .. " ON GREEN")
+				end
+			end
 		end
 		if item.rejectUntil and clock < item.rejectUntil then
-			b.BackgroundColor3 = Color3.fromRGB(120, 30, 30)
+			b.BackgroundColor3 = Color3.fromRGB(110, 34, 30)
 		else
 			b.BackgroundColor3 = item.def.color
 		end
+	end
+	if battle then
+		self.prompt.Text = table.concat(promptParts, "  ·  ")
+	elseif state == "Neutral" and self.ring then
+		self.prompt.Text = "PRESS " .. ((ctx.D and ctx.D.l) or "SPRAWL") .. " WHEN THE RING IS GREEN"
+	elseif state == "Neutral" then
+		local sh = info.shot and Context.ShotShort[info.shot] or "DOUBLE"
+		self.prompt.Text = "SHOOT = " .. sh .. " (HOLD TO DRIVE, TAP TWICE = FAKE)"
+	else
+		self.prompt.Text = ""
 	end
 	self:UpdateRing(now)
 
@@ -1115,15 +1136,8 @@ function HUD:Update(dt)
 		self.choiceTimer.Text = self.choice.mine and string.format("%.0f s (default: BOTTOM)", math.max(0, rem)) or ""
 	end
 
-	-- подсказка на ПК по позиции
 	if self.hint then
-		if state == "Neutral" then
-			self.hint.Text = "WASD move · E hand fight (hold after parry = wrist) · J/K/L shots (hold = drive, tap again = fake) · SPACE sprawl · F block · V camera"
-		elseif battle then
-			self.hint.Text = "HOLD the HOLD buttons to push the bar · TAP buttons when it says NOW! · every move costs stamina"
-		else
-			self.hint.Text = "V camera · RMB look"
-		end
+		self.hint.Text = "WASD move · J attack · SPACE hold/defend · E hands · walk sideways + J = single · V camera"
 	end
 end
 

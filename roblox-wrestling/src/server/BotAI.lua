@@ -87,16 +87,13 @@ function BotAI:OnOpponentShot(shot)
 			best, size = name, win.early - win.late
 		end
 	end
-	local name = best
-	if math.random() > L.correct then
-		name = (best == "Sprawl") and "Downblock" or "Sprawl"
-	end
-	local win = m.defense[name]
+	-- защиту сервер подберёт сам (как у игрока); у бота решает только тайминг
+	local win = m.defense[best]
 	local center = (win.perfect[1] + win.perfect[2]) / 2
-	local jitter = (1 - L.correct) * 0.16
+	local jitter = (1 - L.correct) * 0.22
 	local pressAt = shot.contact - center + rnd(-jitter, jitter)
 	pressAt = math.max(pressAt, shot.t0 + L.react)
-	local slot = (name == "Sprawl") and "D1" or "D2"
+	local slot = "D"
 	-- сильный бот держит защиту, если проход «дожимают»
 	self:Tap(pressAt, slot, math.random() < L.hold and 0.9 or 0.08)
 end
@@ -107,7 +104,7 @@ function BotAI:OnOpponentFake()
 	if math.random() > L.bite then
 		local keep = {}
 		for _, p in ipairs(self.pending) do
-			if not (p.slot == "D1" or p.slot == "D2") then
+			if p.slot ~= "D" then
 				table.insert(keep, p)
 			end
 		end
@@ -252,8 +249,7 @@ function BotAI:Battle(t)
 				end
 			else
 				if timed and st.m < 0.65 and math.random() < 0.5 then
-					local kinds = { "A1", "A2", "A3" }
-					self:Tap(t, kinds[math.random(3)])
+					tap("ReShot")
 				elseif math.random() < 0.3 then
 					tap("ClearHead")
 				end
@@ -339,6 +335,10 @@ function BotAI:Update(dt, t)
 		while self.pending[1] and self.pending[1].t <= t do
 			local p = table.remove(self.pending, 1)
 			if p.down then
+				if w.held[p.slot] then
+					-- кнопку держали: короткий «перехват» для тапа
+					match:ReleaseSlot(w, p.slot, p.t)
+				end
 				match:Press(w, p.slot, p.t)
 			else
 				match:ReleaseSlot(w, p.slot, p.t)
@@ -431,7 +431,7 @@ function BotAI:Update(dt, t)
 			local oppVulnerable = (opp.action == "Whiff" or opp.action == "Stunned" or opp.action == "Snapped"
 				or (opp.bitUntil or 0) > t) and t < opp.busyUntil - 0.15
 			local function shoot(s)
-				local slot = Context.SlotOfShot[s]
+				local slot = "A"
 				-- финт: тап, потом ещё раз та же кнопка во время смены уровня
 				if math.random() < L.fake then
 					self:Tap(t, slot, 0.05)
