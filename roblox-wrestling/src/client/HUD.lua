@@ -19,6 +19,7 @@ local Moves = require(Shared:WaitForChild("Moves"))
 local Net = require(Shared:WaitForChild("Net"))
 local Context = require(Shared:WaitForChild("Context"))
 local TutorialSteps = require(Shared:WaitForChild("TutorialSteps"))
+local Slider = require(Shared:WaitForChild("Slider"))
 
 local InputRemote = Net.Get("Input")
 
@@ -585,7 +586,7 @@ function HUD:BuildPosition()
 		Name = "Moment",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 0.83, 0),
-		Size = UDim2.fromOffset(380, 64),
+		Size = UDim2.fromOffset(380, 92),
 		BackgroundTransparency = 1,
 		Visible = false,
 	})
@@ -634,6 +635,70 @@ function HUD:BuildPosition()
 		Text = "",
 	})
 	textStroke(self.goalR, 1.2, 0.4)
+
+	-- ползунок тайминга: бегунок ходит туда-обратно; зелёная зона — твоя (золото = PERFECT),
+	-- красная — его. Тапай приём, когда бегунок в зелёном.
+	local track = frame(holder, {
+		Name = "Slider",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 62),
+		Size = UDim2.new(1, 0, 0, 22),
+		BackgroundColor3 = Color3.fromRGB(20, 20, 24),
+		BackgroundTransparency = 0.2,
+		ClipsDescendants = false,
+	})
+	corner(track, UDim.new(0, 6))
+	self.slTrack = track
+	self.slStroke = stroke(track, 2, WHITE, 0.7)
+	self.slHis = frame(track, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.75, 0.5),
+		Size = UDim2.fromScale(0.15, 0.7),
+		BackgroundColor3 = Color3.fromRGB(196, 74, 64),
+		BackgroundTransparency = 0.25,
+	})
+	corner(self.slHis, UDim.new(0, 4))
+	self.slMine = frame(track, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.25, 0.5),
+		Size = UDim2.fromScale(0.15, 0.86),
+		BackgroundColor3 = Color3.fromRGB(70, 176, 104),
+		BackgroundTransparency = 0.1,
+	})
+	corner(self.slMine, UDim.new(0, 4))
+	self.slGold = frame(self.slMine, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.3, 1),
+		BackgroundColor3 = Color3.fromRGB(236, 196, 72),
+	})
+	corner(self.slGold, UDim.new(0, 3))
+	self.slNeedle = frame(track, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(0, 4, 1, 8),
+		BackgroundColor3 = WHITE,
+		ZIndex = 3,
+	})
+	stroke(self.slNeedle, 1, BLACK, 0.2)
+	self.slArrow = text(self.slNeedle, {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0, -1),
+		Size = UDim2.fromOffset(14, 10),
+		Font = FONT2,
+		Text = "▶",
+		TextTransparency = 0.3,
+		ZIndex = 3,
+	})
+	self.slTag = text(holder, {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0, 60),
+		Size = UDim2.fromOffset(120, 16),
+		Text = "",
+		Visible = false,
+		ZIndex = 4,
+	})
+	textStroke(self.slTag, 2, 0.2)
 
 	-- подсказка «что делать» (над кнопками, у правого края)
 	self.prompt = text(self.gui, {
@@ -817,7 +882,7 @@ function HUD:OnEvent(ev)
 			local label = CALLOUT[ev.a]
 			if Moves.Shots[ev.a] then
 				self:Pop(self.callout, label, self:OppColor(), 0.8)
-				self:StartRing(ev.a, ev.t0, ev.speed or 1)
+				self:StartRing(ev.a, ev.t0, ev.speed or 1, ev.ws)
 				self:Coach("oppshot", "HE'S SHOOTING! PRESS {S} WHEN THE RING ON THE BUTTON TURNS GREEN", 1.6, 4, KIND_COLORS.shot)
 			elseif ev.a == "Fake" then
 				self:Pop(self.callout, "FAKE!", Color3.fromRGB(255, 230, 120), 0.6)
@@ -826,6 +891,9 @@ function HUD:OnEvent(ev)
 			end
 		end
 	elseif ev.type == "Mv" then
+		if mine and ev.q and ev.q ~= "free" then
+			self:SliderFeedback(ev.q)
+		end
 		if not mine and ev.w and ev.ok ~= false then
 			local label = CALLOUT[ev.a] or string.upper(ev.a)
 			self:Pop(self.callout, label, self:OppColor(), 0.8)
@@ -848,6 +916,27 @@ function HUD:OnEvent(ev)
 	elseif ev.type == "Pos" then
 		self.ring = nil
 	end
+end
+
+-- Отметка над бегунком после твоей попытки
+function HUD:SliderFeedback(q)
+	local tag = self.slTag
+	if not tag then
+		return
+	end
+	local col, txt = Color3.fromRGB(200, 200, 200), "MISS"
+	if q == "perfect" then
+		col, txt = Color3.fromRGB(255, 214, 90), "PERFECT"
+	elseif q == "good" then
+		col, txt = Color3.fromRGB(120, 235, 150), "GOOD"
+	else
+		self:Coach("slmiss", "MISS — TAP WHEN THE WHITE MARKER IS IN YOUR GREEN ZONE (GOLD = PERFECT)", 2.4, 3, KIND_COLORS.miss)
+	end
+	tag.Text = txt
+	tag.TextColor3 = col
+	tag.Visible = true
+	tag.Position = UDim2.new(self.slNeedle.Position.X.Scale, 0, 0, 60)
+	self.slTagUntil = os.clock() + 0.7
 end
 
 -- Объяснения к событиям сервера
@@ -1011,7 +1100,7 @@ function HUD:BuildButtons()
 end
 
 -- Кольцо тайминга: сжимается к моменту, когда нужно нажать лучшую защиту
-function HUD:StartRing(shotName, t0, speed)
+function HUD:StartRing(shotName, t0, speed, ws)
 	if not Config.ShowTimingRing then
 		return
 	end
@@ -1027,13 +1116,19 @@ function HUD:StartRing(shotName, t0, speed)
 	end
 	local contact = t0 + (m.windup + m.shoot) / math.max(speed, 0.1)
 	local win = m.defense[best]
+	-- окно сужается (хендфайт, финт, твоя усталость) — кольцо показывает реальное окно
+	ws = math.clamp(ws or 1, 0.2, 1.2)
+	local early = win.late + (win.early - win.late) * ws
 	self.ring = {
 		slot = "S",
 		t0 = t0,
 		contact = contact,
-		pFrom = contact - win.perfect[2],
+		gFrom = contact - early,
+		gTo = contact - win.late,
+		pFrom = contact - math.min(win.perfect[2], early),
 		pTo = contact - win.perfect[1],
 		name = best,
+		tight = ws < 0.8,
 	}
 	if not self.ringFrame then
 		local r = frame(self.buttonHolder, {
@@ -1069,13 +1164,17 @@ function HUD:UpdateRing(now)
 	local s = base * (1 + 1.4 * k)
 	f.Size = UDim2.fromOffset(s, s)
 	if now >= r.pFrom and now <= r.pTo then
-		self.ringStroke.Color = Color3.fromRGB(90, 255, 120)
+		self.ringStroke.Color = Color3.fromRGB(255, 220, 90) -- PERFECT
 		self.ringStroke.Thickness = 7
-	elseif now > r.pTo then
+	elseif now >= r.gFrom and now <= r.gTo then
+		self.ringStroke.Color = Color3.fromRGB(90, 235, 120) -- успеваешь
+		self.ringStroke.Thickness = 5
+	elseif now > r.gTo then
 		self.ringStroke.Color = Color3.fromRGB(255, 90, 90)
 		self.ringStroke.Thickness = 4
 	else
-		self.ringStroke.Color = WHITE
+		-- узкое окно (он выиграл руки / после финта / ты устал) — кольцо оранжевое
+		self.ringStroke.Color = r.tight and Color3.fromRGB(255, 170, 80) or WHITE
 		self.ringStroke.Thickness = 4
 	end
 end
@@ -1183,6 +1282,8 @@ function HUD:Update(dt)
 	if self.coach.Visible and os.clock() > self.coachUntil then
 		self.coach.Visible = false
 	end
+	-- тренер не должен закрывать шкалу момента
+	self.coach.Position = self.moment.Visible and UDim2.new(0.5, 0, 0.83, -112) or UDim2.fromScale(0.5, 0.71)
 	self.scoreboard.Visible = f ~= nil
 	if not wrestling then
 		self.moment.Visible = false
@@ -1299,11 +1400,40 @@ function HUD:Update(dt)
 			self.mark1.Position = UDim2.fromScale(0.5, 0.5)
 			self.mark2.Visible = false
 		end
-		-- окно: обводка шкалы и кнопок приёма загорается, когда твой момент
-		local sw = Context.Sway(now, f:GetAttribute("Seed") or 0)
-		local mySw = (role == "o") and sw or -sw
-		myOpening = mySw > Config.Battle.Opening
-		hisOpening = mySw < -Config.Battle.Opening
+		-- ползунок тайминга
+		local spec = Slider.FromFolder(f, now)
+		self.slTrack.Visible = spec ~= nil
+		if spec then
+			local his = (role == "o") and "d" or "o"
+			local mc, mw, mp = spec[role .. "c"], spec[role .. "w"], spec[role .. "p"]
+			local hc, hw = spec[his .. "c"], spec[his .. "w"]
+			self.slMine.Position = UDim2.fromScale(mc, 0.5)
+			self.slMine.Size = UDim2.fromScale(mw, 0.86)
+			self.slGold.Size = UDim2.fromScale(math.clamp(mp / math.max(mw, 0.01), 0, 1), 1)
+			self.slHis.Position = UDim2.fromScale(hc, 0.5)
+			self.slHis.Size = UDim2.fromScale(hw, 0.7)
+			local x = Slider.Pos(spec, now)
+			self.slNeedle.Position = UDim2.fromScale(x, 0.5)
+			self.slArrow.Text = (Slider.Dir(spec, now) > 0) and "▶" or "◀"
+			local q = Slider.Hit(spec, now, role)
+			myOpening = q ~= nil
+			hisOpening = Slider.Hit(spec, now, his) ~= nil
+			self.slNeedle.BackgroundColor3 = (q == "perfect") and Color3.fromRGB(255, 220, 100) or WHITE
+			if myOpening then
+				self.slStroke.Color = Color3.fromRGB(120, 255, 160)
+				self.slStroke.Transparency = 0
+			elseif hisOpening then
+				self.slStroke.Color = Color3.fromRGB(255, 110, 100)
+				self.slStroke.Transparency = 0.2
+			else
+				self.slStroke.Color = WHITE
+				self.slStroke.Transparency = 0.7
+			end
+		end
+		if self.slTagUntil and os.clock() > self.slTagUntil then
+			self.slTag.Visible = false
+			self.slTagUntil = nil
+		end
 		if myOpening then
 			self.meterStroke.Color = Color3.fromRGB(120, 255, 160)
 			self.meterStroke.Transparency = 0

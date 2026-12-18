@@ -40,6 +40,9 @@ local LABEL = {
 }
 Positions.Label = LABEL
 
+-- приёмы без тайминга (отпустить, отпустить снизу) — их ползунок не судит
+local JUDGE_FREE = { Release = true, Cut = true }
+
 function Positions.Install(Match)
 	--------------------------------------------------------------------------------------
 	-- Якоря и расстановка
@@ -127,6 +130,7 @@ function Positions.Install(Match)
 				w.bot:OnState(self.state, st)
 			end
 		end
+		self:SliderRebuild("both")
 		self:Publish(true)
 	end
 
@@ -254,9 +258,19 @@ function Positions.Install(Match)
 		end
 		w.cd = t + 0.4
 		local B = Config.Battle
-		local sway = Context.Sway(t, st.seed)
-		local oOpen = sway > B.Opening
-		local dOpen = sway < -B.Opening
+		-- ползунок тайминга: попал ли бегунок в твою зону в момент нажатия
+		local q = nil
+		if not JUDGE_FREE[a] then
+			q = self:SliderJudge(w, role, t)
+		end
+		local open = q ~= nil
+		local bonus = (q == "perfect") and Config.Slider.PerfectBonus or 1
+		if q == "perfect" then
+			w.stamina = math.min(Config.Stamina.Max, w.stamina + Config.Slider.PerfectRefund)
+			self:Fx("PERFECT", w, "timing")
+		end
+		local oOpen = (role == "o") and open
+		local dOpen = (role == "d") and open
 		local o, d = st.o, st.d
 		local ok = true
 		if role == "o" then
@@ -266,13 +280,13 @@ function Positions.Install(Match)
 		end
 
 		local function mv(okFlag)
-			self:Broadcast({ type = "Mv", w = w.model, a = a, ok = okFlag, t0 = t })
+			self:Broadcast({ type = "Mv", w = w.model, a = a, ok = okFlag, t0 = t, q = q or (JUDGE_FREE[a] and "free" or "miss") })
 		end
 
 		if self.state == "Leg" then
 			if a == "Chain" and role == "o" then
 				if oOpen then
-					st.m = st.m + B.Leg.Chain
+					st.m = st.m + B.Leg.Chain * bonus
 					st.kind = e.k or st.kind
 					self:Fx("→ " .. Moves.Shots[st.kind].label, w, "hand")
 					self:Publish(true)
@@ -282,7 +296,7 @@ function Positions.Install(Match)
 				end
 			elseif a == "Whizzer" and role == "d" then
 				if dOpen then
-					st.m = st.m - B.Leg.Whizzer
+					st.m = st.m - B.Leg.Whizzer * bonus
 					self:Fx("WHIZZER", w, "def")
 				else
 					st.m = st.m + B.Leg.WhizzerMiss
@@ -291,7 +305,7 @@ function Positions.Install(Match)
 			end
 		elseif self.state == "Front" then
 			if a == "SpinBehind" and role == "o" then
-				if st.m >= B.Front.SpinAuto or (st.m >= B.Front.SpinMin and oOpen) then
+				if st.m >= B.Front.SpinAuto or (st.m >= B.Front.SpinMin * (bonus > 1 and 0.85 or 1) and oOpen) then
 					mv(true)
 					return self:GoBehindTakedown(o, d)
 				end
@@ -303,7 +317,7 @@ function Positions.Install(Match)
 				self:Fx("LET GO", w, "info")
 				return self:Separate(d, o, 4.2)
 			elseif a == "ReShot" and role == "d" then
-				if dOpen and st.m < 0.7 then
+				if dOpen and st.m < (bonus > 1 and 0.78 or 0.7) then
 					mv(true)
 					self:Fx("RE-SHOT", w, "shot")
 					return self:StartLeg(d, o, e.k or "DoubleLeg", 0.45, st.anchor)
@@ -311,7 +325,7 @@ function Positions.Install(Match)
 				st.m = st.m + 0.15
 				ok = false
 			elseif a == "ClearHead" and role == "d" then
-				st.m = st.m - (dOpen and B.Front.ClearHeadOpen or B.Front.ClearHead)
+				st.m = st.m - (dOpen and B.Front.ClearHeadOpen * bonus or B.Front.ClearHead)
 			end
 		elseif self.state == "Mat" then
 			local sub = st.sub
@@ -327,8 +341,8 @@ function Positions.Install(Match)
 						if self.st ~= my or my.sub ~= "Base" then
 							return
 						end
-						if my.m < 0.8 then
-							my.m = math.max(0, my.m - 0.1)
+						if my.m < (dOpen and 0.9 or 0.8) then
+							my.m = math.max(0, my.m - 0.1 * bonus)
 							self:SetSub("Up", "StandUp")
 						else
 							my.m = math.min(1, my.m + 0.08)
@@ -347,7 +361,7 @@ function Positions.Install(Match)
 						if self.st ~= my or my.sub ~= "Base" then
 							return
 						end
-						if my.m < 0.75 then
+						if my.m < (dOpen and 0.85 or 0.75) then
 							self:SetSub("Sit", "SitOut")
 						else
 							my.m = math.min(1, my.m + 0.05)
@@ -376,9 +390,10 @@ function Positions.Install(Match)
 						if self.st ~= my then
 							return
 						end
-						if my.m < 0.4 then
+						local edge = dOpen and 0.1 or 0
+						if my.m < 0.4 + edge then
 							self:Escape(d, o, "GRANBY ESCAPE")
-						elseif my.m < 0.65 then
+						elseif my.m < 0.65 + edge then
 							my.m = my.m - 0.05
 							self:SetSub("Base", "GranbyCaught")
 						else
@@ -387,16 +402,16 @@ function Positions.Install(Match)
 					end)
 					return
 				elseif a == "HandControl" then
-					st.m = st.m - (dOpen and B.Mat.HandControlOpen or B.Mat.HandControl)
+					st.m = st.m - (dOpen and B.Mat.HandControlOpen * bonus or B.Mat.HandControl)
 				elseif a == "CutHands" and sub == "Up" then
-					if st.m < 0.45 then
+					if st.m < (dOpen and 0.6 or 0.45) then
 						mv(true)
 						return self:Escape(d, o, "CUT HANDS — ESCAPE")
 					end
 					st.m = st.m - 0.18
 					ok = false
 				elseif a == "TurnIn" and sub == "Sit" then
-					if st.m < 0.5 then
+					if st.m < (dOpen and 0.62 or 0.5) then
 						mv(true)
 						return self:Escape(d, o, "TURN IN — ESCAPE")
 					end
@@ -427,7 +442,7 @@ function Positions.Install(Match)
 				elseif a == "HalfNelson" and sub == "Flat" then
 					if t < (st.turnLock or 0) then
 						ok = false
-					elseif (st.m >= 0.55 and not (self:CurrentHold(d) == "BuildUp")) or st.m >= 0.8 then
+					elseif (st.m >= 0.55 and not (self:CurrentHold(d) == "BuildUp")) or st.m >= 0.8 or (oOpen and st.m >= 0.48) then
 						mv(true)
 						self:Fx("HALF NELSON", w, "shot")
 						return self:StartExposure(o, d, st.anchor, 0.45, "Half", { blend = 0.45 })
@@ -445,7 +460,7 @@ function Positions.Install(Match)
 					ok = false
 					self:Fx("NO CRADLE", w, "miss")
 				elseif a == "Tilt" and (sub == "Base" or sub == "Flat") then
-					if st.m >= 0.72 or t < (st.tiltUntil or 0) then
+					if st.m >= 0.72 or t < (st.tiltUntil or 0) or (oOpen and st.m >= 0.5) then
 						mv(true)
 						self:Fx("TILT", w, "shot")
 						return self:StartExposure(o, d, st.anchor, 0.34, "Tilt", { blend = 0.4 })
@@ -453,7 +468,7 @@ function Positions.Install(Match)
 					st.m = st.m - 0.1
 					ok = false
 				elseif a == "MatReturn" and sub == "Up" then
-					if st.m >= 0.4 then
+					if st.m >= (oOpen and 0.28 or 0.4) then
 						mv(true)
 						st.m = math.min(1, st.m + 0.2)
 						self:Fx("MAT RETURN", w, "shot")
@@ -473,7 +488,7 @@ function Positions.Install(Match)
 		elseif self.state == "Exposure" then
 			if a == "HipHeist" and role == "d" then
 				if dOpen then
-					st.m = st.m - B.Exposure.HipHeist
+					st.m = st.m - B.Exposure.HipHeist * bonus
 					self:Fx("HIP HEIST", w, "def")
 				else
 					st.m = st.m + 0.05
@@ -495,6 +510,7 @@ function Positions.Install(Match)
 		if not o or not d then
 			return
 		end
+		self:SliderUpdate(t)
 		-- действия «по удержанию» (например, CUT: держать HAND 0.5 с)
 		for _, w in ipairs({ o, d }) do
 			for slot, pressT in pairs(w.held) do

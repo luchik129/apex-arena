@@ -27,6 +27,7 @@ local BotAI = require(script.Parent.BotAI)
 local Neutral = require(script.Parent.Neutral)
 local Positions = require(script.Parent.Positions)
 local Tutorial = require(script.Parent.Tutorial)
+local SliderCtl = require(script.Parent.SliderCtl)
 
 local EventRemote = Net.Get("Event")
 
@@ -296,13 +297,19 @@ function Match:SetGrip(w, grip)
 	end
 end
 
-function Match:SetAction(w, name, t0, busy, lockMove, speed)
+function Match:SetAction(w, name, t0, busy, lockMove, speed, extra)
 	w.actionId = w.actionId + 1
 	w.action = name
 	w.actionT0 = t0
 	w.busyUntil = t0 + busy
 	w.lockUntil = t0 + (lockMove or 0)
-	self:Broadcast({ type = "Act", w = w.model, a = name, t0 = t0, speed = speed or 1, id = w.actionId })
+	local p = { type = "Act", w = w.model, a = name, t0 = t0, speed = speed or 1, id = w.actionId }
+	if extra then
+		for k, v in pairs(extra) do
+			p[k] = v
+		end
+	end
+	self:Broadcast(p)
 	local o = self:Other(w)
 	if o and o.bot then
 		o.bot:OnOpponentAction(name, t0)
@@ -676,6 +683,7 @@ function Match:SetState(name, st, trans)
 		end
 	end
 	self:Publish(true)
+	self:SliderReset()
 end
 
 -- Остановить схватку (свисток), потом выполнить next
@@ -1083,5 +1091,6 @@ end
 Neutral.Install(Match)
 Positions.Install(Match)
 Tutorial.Install(Match)
+SliderCtl.Install(Match)
 
 return Match

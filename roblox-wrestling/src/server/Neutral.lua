@@ -105,6 +105,22 @@ function Neutral.Install(Match)
 	--------------------------------------------------------------------------------------
 	-- Проходы
 	--------------------------------------------------------------------------------------
+	-- Насколько окно защиты уже обычного (1 = полное): хендфайт, снэп, хват за запястье,
+	-- проход после финта, усталость защитника. Одна формула для суда и для кольца на кнопке.
+	function Match:DefWindowScale(w, opp, shot)
+		local scale = 1 - Config.Hands.DefenseWindowPenaltyAtMax * math.max(0, self:AdvFor(w)) / 100
+		if shot.contact < opp.snappedUntil then
+			scale = scale * (1 - Config.Hands.SnappedDefensePenalty)
+		end
+		if shot.wrist then
+			scale = scale * 0.8
+		end
+		if shot.fakeBoost then
+			scale = scale * 0.75
+		end
+		return scale * (0.6 + 0.4 * self:Eff(opp))
+	end
+
 	function Match:StartShot(w, opp, name, slot, t, opts)
 		opts = opts or {}
 		local m = Moves.Shots[name]
@@ -142,9 +158,13 @@ function Neutral.Install(Match)
 		w.reachPending = false
 		w.snapPending = false
 		w.lastAttempt = t
-		local id = self:SetAction(w, name, t, windup + m.shoot + 2, windup + m.shoot + 2, speed)
-		w.shot = { name = name, slot = slot, t0 = t, windup = windup, contact = contact, id = id, def = m,
+		local shot = { name = name, slot = slot, t0 = t, windup = windup, contact = contact, def = m,
 			wrist = wrist, fakeBoost = (w.fakeOpening or 0) > t }
+		-- ws — окно защиты для кольца у соперника (сужается от хендфайта, финта, его усталости)
+		local id = self:SetAction(w, name, t, windup + m.shoot + 2, windup + m.shoot + 2, speed,
+			{ ws = math.floor(self:DefWindowScale(w, opp, shot) * 100 + 0.5) / 100 })
+		shot.id = id
+		w.shot = shot
 		self:After(contact + Config.Net.ResolveGrace, function()
 			self:ResolveShot(w, id)
 		end)
@@ -278,17 +298,7 @@ function Neutral.Install(Match)
 		local def = opp.defense
 		if def and m.defense[def.name] then
 			local win = m.defense[def.name]
-			local scale = 1 - Config.Hands.DefenseWindowPenaltyAtMax * math.max(0, self:AdvFor(w)) / 100
-			if shot.contact < opp.snappedUntil then
-				scale = scale * (1 - Config.Hands.SnappedDefensePenalty)
-			end
-			if shot.wrist then
-				scale = scale * 0.8
-			end
-			if shot.fakeBoost then
-				scale = scale * 0.75
-			end
-			scale = scale * (0.6 + 0.4 * self:Eff(opp))
+			local scale = self:DefWindowScale(w, opp, shot)
 			local early = win.late + (win.early - win.late) * scale
 			local delta = shot.contact - def.t
 			if delta >= win.late and delta <= early then

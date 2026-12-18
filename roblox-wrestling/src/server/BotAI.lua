@@ -6,6 +6,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Moves = require(Shared:WaitForChild("Moves"))
 local Context = require(Shared:WaitForChild("Context"))
+local Slider = require(Shared:WaitForChild("Slider"))
 
 local BotAI = {}
 BotAI.__index = BotAI
@@ -239,15 +240,27 @@ function BotAI:Battle(t)
 		if holdSlot then
 			self:SetHold(holdSlot, want, t)
 		end
-		local B = Config.Battle
-		local sway = Context.Sway(t + L.react * 0.3, st.seed)
-		local myOpen = (role == "o") and (sway > B.Opening) or (sway < -B.Opening)
-		local timed = myOpen and math.random() < L.timing
+		-- ползунок: когда бегунок войдёт в мою зону — туда и целимся (чем выше уровень, тем точнее)
+		local spec = Slider.At(st.sl, st.slPrev, t + L.react)
+		local aimAt = nil
+		local ttz = spec and Slider.TimeToZone(spec, t + L.react, role, 0.9)
+		if ttz then
+			local t0 = t + L.react + ttz
+			local tx = t0
+			while tx < t0 + 0.8 and Slider.Hit(spec, tx, role) do
+				tx = tx + 0.02
+			end
+			local err = (1 - L.timing) * (math.random() * 2 - 1) * 0.6
+			aimAt = t0 + (tx - t0) * math.clamp(0.5 + err, 0.0, 1.0) + (math.random() * 2 - 1) * (1 - L.timing) * 0.07
+		end
+		local timed = aimAt ~= nil and math.random() < L.timing
 		local function tap(a)
 			local slot = tapSlots[a]
 			local cost = Config.Stamina.Cost[a == "Switch" and "Switch_" or a] or 5
 			if slot and w.stamina > cost * 1.3 then
-				self:Tap(t, slot)
+				local at = (timed and aimAt) or t
+				self:Tap(at, slot)
+				self.nextBattle = math.max(self.nextBattle, at + 0.15)
 				return true
 			end
 			return false
@@ -267,7 +280,8 @@ function BotAI:Battle(t)
 					end
 				end
 				if #chains > 0 then
-					self:Tap(t, chains[math.random(#chains)])
+					self:Tap(aimAt or t, chains[math.random(#chains)])
+					self.nextBattle = math.max(self.nextBattle, (aimAt or t) + 0.15)
 				end
 			elseif role == "d" and timed and math.random() < 0.7 then
 				tap("Whizzer")

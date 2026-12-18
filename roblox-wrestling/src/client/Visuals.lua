@@ -21,6 +21,7 @@ local Anims = require(Shared:WaitForChild("Anims"))
 local Animator = require(Shared:WaitForChild("Animator"))
 local Stances = require(Shared:WaitForChild("Stances"))
 local Context = require(Shared:WaitForChild("Context"))
+local Slider = require(Shared:WaitForChild("Slider"))
 local Net = require(Shared:WaitForChild("Net"))
 
 local Referee = require(script.Parent:WaitForChild("Referee"))
@@ -675,7 +676,7 @@ function Visuals:Update(dt)
 					sub = v.sub,
 					kind = (f and f:GetAttribute("Kind") ~= "" and f:GetAttribute("Kind")) or v.kind,
 					m = e.m,
-					sway = f and Context.Sway(now, f:GetAttribute("Seed") or 0) or 0,
+					sway = f and Slider.Lean(Slider.FromFolder(f, now), now) or 0,
 					hold = e.model:GetAttribute("Hold") or "",
 				}
 			end

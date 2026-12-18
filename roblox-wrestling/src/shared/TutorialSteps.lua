@@ -11,7 +11,7 @@ local Steps = {
 	{ id = "shoot", where = "Neutral", slot = "S",
 		title = "SHOOT!", text = "Holding his neck, press {S} — you drop down into a HIGH CROTCH." },
 	{ id = "drive", where = "Leg", slot = "S",
-		title = "FINISH THE TAKEDOWN", text = "HOLD {S} to drive through. Tap {A} when the bar is GREEN." },
+		title = "FINISH THE TAKEDOWN", text = "HOLD {S} to drive. Tap {A} when the white marker slides into your GREEN zone (gold = PERFECT)." },
 	{ id = "ride", where = "Top", slot = "A",
 		title = "YOU'RE ON TOP", text = "HOLD {S} to ride. Tap {A} to break him down flat." },
 	{ id = "turn", where = "Top", slot = "A",
