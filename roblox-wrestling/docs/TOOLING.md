@@ -92,3 +92,14 @@ Staticaliza держи как дополнительные инструмент�
 * `Roblox/roblox-blender-plugin` — выгрузка мешей из Blender в Roblox (аддон Blender, zip из релиза).
   Пригодится, когда будешь заменять блоки тела мешами.
 * Python 3 + `pip install lupa` — для `tools/test.py` и `tools/bake.py`.
+
+## Веб-эмулятор (`tools/emu`) — проверка с телефона без ПК
+Тот же код игры (`src/`) крутится в браузере поверх офлайн-моков `tools/lua`: Lua 5.4 в WebAssembly
+(**wasmoon 1.16.0**), картинка — **three.js 0.160.0**, интерфейс игры (ScreenGui) рисуется на canvas.
+Режимы: лобби (ходьба, бег, прыжок) и матч с ботом (EASY / MEDIUM / HARD). Не Roblox: свет, физика
+(ровный пол) и звук упрощены, сети нет — финальная проверка всё равно в Studio.
+```
+npm i wasmoon@1.16.0 three@0.160.0           # в любой временной папке
+python3 tools/emu/build.py out/ node_modules  # собрать
+cd out && python3 -m http.server              # открыть http://localhost:8000
+```

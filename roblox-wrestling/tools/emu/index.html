@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Folkstyle Wrestling — эмулятор</title>
+<meta name="claude:search" content="Browser emulator of a Roblox folkstyle wrestling game: the real game code runs in the page so you can walk around the lobby and wrestle a bot on a phone. Touch stick on the left, action buttons on the right, 3D gym and wrestlers drawn in the browser. A test build, like a phone preview of a Roblox place.">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#16181c;color:#eee;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#view,#gui{position:fixed;inset:0;width:100%;height:100%;display:block}
+#gui{pointer-events:none}
+#menu{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 30%,#5a1b24,#16181c 70%);padding:20px}
+#menu .box{width:min(440px,100%);text-align:center}
+#menu h1{font:900 34px/1.05 system-ui,sans-serif;margin:0 0 6px;letter-spacing:.5px}
+#menu p{margin:0 0 18px;color:#c9c2b8}
+#menu button,.chip{font:700 16px system-ui,sans-serif;border:0;border-radius:12px;padding:14px 16px;min-height:48px;width:100%;margin:6px 0;cursor:pointer;color:#16181c;background:#e8e2d6}
+#menu .lob{background:#e2b84f}
+#menu .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#menu .row button{background:#7aa7e6}
+#menu small{display:block;margin-top:14px;color:#9a948c;font-size:13px}
+#status{margin-top:10px;color:#e2b84f;min-height:20px}
+.chip{position:fixed;width:auto;min-height:44px;padding:10px 14px;background:rgba(20,22,26,.72);color:#fff;font-size:14px;z-index:5;display:none}
+#back{top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left))}
+#jump{right:calc(24px + env(safe-area-inset-right));bottom:calc(28px + env(safe-area-inset-bottom));width:84px;height:84px;border-radius:50%;font-size:15px}
+#run{right:calc(122px + env(safe-area-inset-right));bottom:calc(40px + env(safe-area-inset-bottom));border-radius:30px}
+#run.on{background:#e2b84f;color:#16181c}
+#again{left:50%;top:50%;transform:translate(-50%,-50%);background:#e2b84f;color:#16181c;font-size:18px;padding:16px 26px}
+#rot{position:fixed;inset:0;display:none;place-items:center;background:#16181c;text-align:center;padding:30px;z-index:20}
+@media (orientation:portrait) and (max-width:700px){body.playing #rot{display:grid}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="gui"></canvas>
+<div id="menu"><div class="box">
+  <h1>Folkstyle Wrestling</h1>
+  <p>Эмулятор для проверки с телефона: внутри тот же код игры, что и в Roblox.</p>
+  <button class="lob" id="bLobby">Лобби — походить и побегать</button>
+  <div class="row"><button data-l="1">Бот: EASY</button><button data-l="2">MEDIUM</button><button data-l="3">HARD</button></div>
+  <div id="status">Загрузка…</div>
+  <small>Слева — стик, справа — кнопки приёмов и поворот камеры. На ПК: WASD, пробел, Q, E, Shift.<br>Не Roblox: свет, физика и звук упрощены.</small>
+</div></div>
+<button class="chip" id="back">≡ Меню</button>
+<button class="chip" id="run">Бег</button>
+<button class="chip" id="jump">Прыжок</button>
+<button class="chip" id="again">Ещё раз</button>
+<div id="rot"><div><b style="font-size:20px">Поверни телефон горизонтально</b><br><br>Игра рассчитана на альбомный экран.</div></div>
+
+<script src="wasmoon.js"></script>
+<script type="module">
+import * as THREE from './three.module.min.js';
+{
+const $ = id => document.getElementById(id);
+const status = $('status');
+const TOUCH = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+
+// ---------- рендер ----------
+const view = $('view'), guiC = $('gui'), g2 = guiC.getContext('2d');
+const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a2c30);
+scene.add(new THREE.HemisphereLight(0xfff6ea, 0x5a4a40, 1.9));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(30, 80, 40); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1500);
+const mats = new Map();
+function mat(rgb, tr) {
+  const k = rgb + '|' + tr;
+  let m = mats.get(k);
+  if (!m) {
+    const [r, g, b] = rgb.split(',').map(Number);
+    m = new THREE.MeshLambertMaterial({ color: new THREE.Color(r / 255, g / 255, b / 255).convertSRGBToLinear(), transparent: tr > 0.01, opacity: 1 - tr });
+    mats.set(k, m);
+  }
+  return m;
+}
+const geoCache = new Map();
+function geo(shape, sx, sy, sz) {
+  const k = shape + ':' + sx + ':' + sy + ':' + sz;
+  let g = geoCache.get(k);
+  if (!g) {
+    if (shape === 0) g = new THREE.SphereGeometry(Math.min(sx, sy, sz) / 2, 20, 14);
+    else if (shape === 2) { const d = Math.min(sy, sz); g = new THREE.CylinderGeometry(d / 2, d / 2, sx, 20); g.rotateZ(-Math.PI / 2); }
+    else g = new THREE.BoxGeometry(sx, sy, sz);
+    geoCache.set(k, g);
+  }
+  return g;
+}
+const tmpM = new THREE.Matrix4();
+function setCF(obj, c) {
+  tmpM.set(c[3], c[4], c[5], c[0], c[6], c[7], c[8], c[1], c[9], c[10], c[11], c[2], 0, 0, 0, 1);
+  obj.matrix.copy(tmpM); obj.matrixWorldNeedsUpdate = true;
+}
+let worldGroup = null;
+function buildWorld(text) {
+  if (worldGroup) scene.remove(worldGroup);
+  worldGroup = new THREE.Group();
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    const [sh, size, rgb, tr, , cf] = line.split('|');
+    const [sx, sy, sz] = size.split(',').map(Number);
+    const m = new THREE.Mesh(geo(+sh, sx, sy, sz), mat(rgb, +tr));
+    m.matrixAutoUpdate = false; setCF(m, cf.split(',').map(Number));
+    worldGroup.add(m);
+  }
+  scene.add(worldGroup);
+}
+const dyn = new Map(); // id -> mesh
+function applyFrame(text) {
+  const lines = text.split('\n');
+  const [camPart] = [lines[0]];
+  const cp = camPart.split('|');
+  const c = cp[0].split(',').map(Number);
+  camera.position.set(c[0], c[1], c[2]);
+  tmpM.set(c[3], c[4], c[5], 0, c[6], c[7], c[8], 0, c[9], c[10], c[11], 0, 0, 0, 0, 1);
+  camera.quaternion.setFromRotationMatrix(tmpM);
+  const fov = +cp[1] || 70;
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  const seen = new Set();
+  for (let i = 1; i < lines.length; i++) {
+    const L = lines[i]; if (!L) continue;
+    const [id, sh, size, rgb, tr, cf] = L.split('|');
+    seen.add(id);
+    let m = dyn.get(id);
+    const [sx, sy, sz] = size.split(',').map(Number);
+    if (!m) { m = new THREE.Mesh(geo(+sh, sx, sy, sz), mat(rgb, +tr)); m.matrixAutoUpdate = false; scene.add(m); dyn.set(id, m); m.userData.k = ''; }
+    const k = rgb + tr + size;
+    if (m.userData.k !== k) { m.geometry = geo(+sh, sx, sy, sz); m.material = mat(rgb, +tr); m.userData.k = k; }
+    m.visible = +tr < 0.98;
+    setCF(m, cf.split(',').map(Number));
+  }
+  for (const [id, m] of dyn) if (!seen.has(id)) { scene.remove(m); dyn.delete(id); }
+}
+
+// ---------- интерфейс игры (ScreenGui) ----------
+const FONT = f => (/Black/.test(f) ? '900 ' : /Bold|Semibold|Medium/.test(f) ? '700 ' : '500 ');
+function drawGui(text) {
+  const dpr = guiC.width / guiC.clientWidth;
+  g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g2.clearRect(0, 0, guiC.clientWidth, guiC.clientHeight);
+  const ops = text.split('\n').filter(Boolean).map(l => l.split('|'));
+  ops.sort((a, b) => +a[a[0] === 'R' ? 10 : 15] - +b[b[0] === 'R' ? 10 : 15]);
+  for (const o of ops) {
+    if (o[0] === 'R') {
+      const [, x, y, w, h, rgb, a, rad, stroke, grad] = o;
+      if (+a <= 0.004 || +w <= 0 || +h <= 0) continue;
+      g2.beginPath();
+      if (g2.roundRect) g2.roundRect(+x, +y, +w, +h, Math.min(+rad, +w / 2, +h / 2)); else g2.rect(+x, +y, +w, +h);
+      if (grad) {
+        const [rot, seq] = grad.split(';');
+        const r = (+rot) * Math.PI / 180, cx = +x + +w / 2, cy = +y + +h / 2;
+        const dx = Math.cos(r) * +w / 2, dy = Math.sin(r) * +h / 2;
+        const lg = g2.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+        const kps = (seq || '').split(/[;,]/).filter(s => s.includes(':'));
+        if (kps.length) for (const kp of kps) { const [t, v] = kp.split(':').map(Number); lg.addColorStop(Math.min(1, Math.max(0, t)), `rgba(${rgb},${(1 - v) * a})`); }
+        else { lg.addColorStop(0, `rgba(${rgb},${a})`); lg.addColorStop(1, `rgba(${rgb},${a})`); }
+        g2.fillStyle = lg;
+      } else g2.fillStyle = `rgba(${rgb},${a})`;
+      g2.fill();
+      if (stroke) { const [sc, th, st] = stroke.split(';'); if (+st < 1) { g2.strokeStyle = `rgba(${sc},${(1 - st) * a})`; g2.lineWidth = +th; g2.stroke(); } }
+    } else {
+      const [, x, y, w, h, rgb, a, scaled, size, font, xa, ya, rich, strokeT, maxTs] = o;
+      let s = o.slice(16).join('|');
+      if (+a <= 0.004) continue;
+      if (rich === '1') s = s.replace(/<[^>]+>/g, '');
+      const lines = s.split(/\\n/);
+      let fs = +size;
+      const fam = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+      if (scaled === '1') {
+        fs = Math.min(+h / lines.length * 0.92, 100);
+        if (+maxTs > 0) fs = Math.min(fs, +maxTs);
+        g2.font = FONT(font) + fs + 'px ' + fam;
+        const wid = Math.max(...lines.map(l => g2.measureText(l).width));
+        if (wid > +w * 0.98) fs = fs * (+w * 0.98) / wid;
+      }
+      g2.font = FONT(font) + fs + 'px ' + fam;
+      g2.textAlign = xa === 'Left' ? 'left' : xa === 'Right' ? 'right' : 'center';
+      g2.textBaseline = 'middle';
+      const tx = xa === 'Left' ? +x : xa === 'Right' ? +x + +w : +x + +w / 2;
+      const lh = fs * 1.15, total = lh * lines.length;
+      let ty = ya === 'Top' ? +y + lh / 2 : ya === 'Bottom' ? +y + +h - total + lh / 2 : +y + +h / 2 - total / 2 + lh / 2;
+      for (const ln of lines) {
+        if (+strokeT < 1) { g2.lineWidth = Math.max(2, fs / 8); g2.strokeStyle = `rgba(0,0,0,${(1 - strokeT) * a})`; g2.strokeText(ln, tx, ty); }
+        g2.fillStyle = `rgba(${rgb},${a})`; g2.fillText(ln, tx, ty); ty += lh;
+      }
+    }
+  }
+}
+
+// ---------- игра ----------
+let lua, ready = false, mode = null, run = false, jumpReq = false;
+const keys = {};
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  const d = Math.min(devicePixelRatio, 2);
+  guiC.width = w * d; guiC.height = h * d;
+  if (ready) lua.doStringSync(`EMU.Resize(${w},${h})`);
+}
+addEventListener('resize', resize);
+
+async function boot() {
+  const res = await fetch('game.json');
+  const B = await res.json();
+  const f = new wasmoon.LuaFactory('glue.wasm');
+  for (const [p, c] of Object.entries(B.files)) await f.mountFile(p, c);
+  lua = await f.createEngine();
+  lua.global.set('SRC_DIR', '/g/src'); lua.global.set('TOOLS_DIR', '/g/tools');
+  lua.global.set('TOUCH', TOUCH); lua.global.set('VIEW_W', innerWidth); lua.global.set('VIEW_H', innerHeight);
+  lua.doStringSync(`SHARED_LIST={${B.shared.map(s => JSON.stringify(s)).join(',')}} SERVER_LIST={${B.server.map(s => JSON.stringify(s)).join(',')}}`);
+  for (const m of ['shim', 'mock', 'mock_assets']) lua.doStringSync(B.files[`/g/tools/lua/${m}.lua`]);
+  lua.doStringSync(B.files['/g/emu.lua']);
+  ready = true; resize();
+  status.textContent = 'Готово — выбирай режим';
+}
+let loc = null;
+function start(m, level) {
+  if (!ready) return;
+  lua.doStringSync(m === 'lobby' ? 'EMU.StartLobby()' : `EMU.StartMatch(${level})`);
+  mode = m;
+  const L = lua.doStringSync('return EMU.loc');
+  if (L !== loc) { buildWorld(lua.doStringSync(`return EMU.World("${L}")`)); loc = L; }
+  for (const [, mm] of dyn) scene.remove(mm); dyn.clear();
+  $('menu').style.display = 'none';
+  document.body.classList.add('playing');
+  $('back').style.display = 'block';
+  $('run').style.display = $('jump').style.display = (m === 'lobby' && TOUCH) ? 'block' : 'none';
+  $('again').style.display = 'none';
+  if (document.documentElement.requestFullscreen && TOUCH) document.documentElement.requestFullscreen().catch(() => {});
+  screen.orientation?.lock?.('landscape').catch(() => {});
+}
+$('bLobby').onclick = () => start('lobby');
+for (const b of document.querySelectorAll('[data-l]')) b.onclick = () => { lastLevel = +b.dataset.l; start('match', lastLevel); };
+let lastLevel = 2;
+$('back').onclick = () => { mode = null; $('menu').style.display = 'grid'; document.body.classList.remove('playing'); for (const id of ['back', 'run', 'jump', 'again']) $(id).style.display = 'none'; g2.clearRect(0, 0, guiC.width, guiC.height); };
+$('again').onclick = () => start('match', lastLevel);
+$('run').onclick = () => { run = !run; $('run').classList.toggle('on', run); };
+$('jump').addEventListener('pointerdown', e => { e.stopPropagation(); jumpReq = true; });
+for (const id of ['back', 'run', 'jump', 'again']) $(id).addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+
+// касания → Input игры (стик слева, кнопки и камера справа)
+function touch(kind, e) {
+  if (!mode) return;
+  for (const t of e.changedTouches) lua.doStringSync(`EMU.Touch("${kind}",${t.identifier},${t.clientX.toFixed(1)},${t.clientY.toFixed(1)})`);
+  e.preventDefault();
+}
+view.addEventListener('touchstart', e => touch('begin', e), { passive: false });
+view.addEventListener('touchmove', e => touch('move', e), { passive: false });
+view.addEventListener('touchend', e => touch('end', e), { passive: false });
+view.addEventListener('touchcancel', e => touch('end', e), { passive: false });
+// мышь на ПК: клик по кнопкам интерфейса
+view.addEventListener('mousedown', e => { if (mode && !TOUCH) lua.doStringSync(`EMU.Touch("begin",-1,${e.clientX},${e.clientY})`); });
+addEventListener('mouseup', e => { if (mode && !TOUCH) lua.doStringSync(`EMU.Touch("end",-1,${e.clientX},${e.clientY})`); });
+const KEYMAP = { KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D', KeyQ: 'Q', KeyE: 'E', KeyF: 'F', KeyV: 'V', KeyJ: 'J', KeyK: 'K', KeyL: 'L', Space: 'Space', ShiftLeft: 'LeftShift', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' };
+addEventListener('keydown', e => { const k = KEYMAP[e.code]; if (!k || !mode || e.repeat) return; keys[k] = 1; if (k === 'Space' && mode === 'lobby') jumpReq = true; lua.doStringSync(`EMU.Key("${k}",true)`); e.preventDefault(); });
+addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (!k || !mode) return; keys[k] = 0; lua.doStringSync(`EMU.Key("${k}",false)`); });
+
+let last = performance.now(), guiTick = 0, statT = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!mode) { renderer.render(scene, camera); return; }
+  try {
+    lua.doStringSync(`EMU.Step(${dt.toFixed(4)},0,0,${jumpReq},${run},EMU.CamYaw())`);
+    jumpReq = false;
+    applyFrame(lua.doStringSync('return EMU.Frame()'));
+    if ((guiTick ^= 1) || true) drawGui(lua.doStringSync('return EMU.Gui()'));
+    if (mode === 'match' && (statT += dt) > 0.5) {
+      statT = 0;
+      const st = lua.doStringSync('return EMU.Status()');
+      if (st.startsWith('Over')) $('again').style.display = 'block';
+    }
+  } catch (err) { console.error(err); status.textContent = 'Ошибка: ' + err.message; $('back').onclick(); }
+  renderer.render(scene, camera);
+}
+resize();
+requestAnimationFrame(frame);
+boot().catch(e => { status.textContent = 'Не загрузилось: ' + e.message; console.error(e); });
+}
+</script>
+</body>
+</html>
