@@ -1,6 +1,9 @@
 --!nonstrict
--- Видимые борцы и судья (только на клиенте).
--- Для каждого борца (тег "Wrestler") строим блочное тело и каждый кадр считаем позу:
+-- Позы борцов и судьи (только на клиенте).
+-- Тело — это сам персонаж: R15-риг из шаблона (Humanoid + Animator + Motor6D), ничего не строим.
+-- Каждый кадр для каждого борца (теги "Wrestler" / "Body") считаем позу и ставим её через
+-- Motor6D.Transform (Shared/Body). Если в ReplicatedStorage/Animations для текущей ситуации
+-- задана своя анимация (Shared/AnimSlots), телом управляет Animator, а мы не вмешиваемся:
 --   * в стойке — процедурная стойка (дыхание, наклон по движению, руки в хендфайте,
 --     захваты) + процедурная работа ног + клипы приёмов;
 --   * в позициях (клинч, захват головы, партер, на спине) — позы из Stances,
@@ -15,7 +18,8 @@ local Players = game:GetService("Players")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Moves = require(Shared:WaitForChild("Moves"))
-local Rig = require(Shared:WaitForChild("Rig"))
+local Body = require(Shared:WaitForChild("Body"))
+local AnimSlots = require(Shared:WaitForChild("AnimSlots"))
 local Pose = require(Shared:WaitForChild("Pose"))
 local Anims = require(Shared:WaitForChild("Anims"))
 local Animator = require(Shared:WaitForChild("Animator"))
@@ -126,6 +130,20 @@ local function palette(model)
 	}
 end
 
+-- слот цвета части тела (детали хранят слот в атрибуте Slot)
+local BODY_SLOT = { Pelvis = "Singlet", Torso = "Singlet", FootL = "Shoe", FootR = "Shoe" }
+local function slotOf(part)
+	local slot = part:GetAttribute("Slot")
+	if slot then
+		return slot
+	end
+	local internal = Body.Internal[part.Name]
+	if internal then
+		return BODY_SLOT[internal] or "Skin"
+	end
+	return nil -- свои детали (полоски судьи и т.п.) не перекрашиваем
+end
+
 function Visuals:Add(model)
 	if self.ws[model] or not model:IsA("Model") then
 		return
@@ -134,14 +152,16 @@ function Visuals:Add(model)
 	if not root then
 		return
 	end
-	local rig, parts, list = Rig.Build("Vis_" .. model.Name, palette(model))
-	rig.Parent = self.folder
+	local body = Body.Bind(model)
+	if not body.ok then
+		warn("[Visuals] у модели нет R15-суставов (Motor6D), поза не ставится:", model:GetFullName())
+	end
 	local e = {
 		model = model,
 		root = root,
-		rig = rig,
-		parts = parts,
-		list = list,
+		body = body,
+		parts = body.parts,
+		list = body.list,
 		anim = Animator.new(),
 		feet = { L = {}, R = {} },
 		vel = Vector3.zero,
@@ -152,28 +172,16 @@ function Visuals:Add(model)
 		controlled = false,
 		m = 0.5,
 		glow = false,
+		tracks = {}, -- слот -> AnimationTrack (свои анимации)
 	}
 	self.ws[model] = e
 	local function recolor()
 		local pal = palette(model)
-		for _, p in ipairs(list) do
-			local slot = nil
-			for _, d in ipairs(Rig.Details) do
-				if d[1] == p.Name then
-					slot = d[5]
-				end
+		for _, p in ipairs(e.list) do
+			local slot = slotOf(p)
+			if slot and pal[slot] then
+				p.Color = pal[slot]
 			end
-			if not slot then
-				local n = p.Name
-				if n == "Pelvis" or n == "Torso" then
-					slot = "Singlet"
-				elseif n == "FootL" or n == "FootR" then
-					slot = "Shoe"
-				else
-					slot = "Skin"
-				end
-			end
-			p.Color = pal[slot] or p.Color
 		end
 		e.skin = pal.Skin
 	end
@@ -191,7 +199,10 @@ end
 function Visuals:Remove(model)
 	local e = self.ws[model]
 	if e then
-		e.rig:Destroy()
+		for _, tr in pairs(e.tracks) do
+			tr:Stop(0)
+		end
+		Body.Release(e.body)
 		if e.ring then
 			e.ring:Destroy()
 		end
@@ -281,6 +292,12 @@ function Visuals:CancelLocal(model)
 	end
 end
 
+-- кольцо-эффект: копия шаблона ReplicatedStorage/FX/Ring
+function Visuals:Ring()
+	local fx = ReplicatedStorage:WaitForChild("FX")
+	return fx:WaitForChild("Ring"):Clone()
+end
+
 function Visuals:Telegraph(e, color)
 	if not Config.ShowTelegraph then
 		return
@@ -288,14 +305,8 @@ function Visuals:Telegraph(e, color)
 	if e.ring then
 		e.ring:Destroy()
 	end
-	local ring = Instance.new("Part")
+	local ring = self:Ring()
 	ring.Name = "Telegraph"
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanQuery = false
-	ring.CanTouch = false
-	ring.Material = Enum.Material.SmoothPlastic
 	ring.Color = color or Color3.fromRGB(235, 225, 200)
 	ring.Transparency = 0.55
 	ring.Size = V(0.05, 2.5, 2.5)
@@ -315,13 +326,8 @@ function Visuals:Telegraph(e, color)
 end
 
 function Visuals:Dust(pos)
-	local ring = Instance.new("Part")
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanQuery = false
-	ring.CanTouch = false
-	ring.Material = Enum.Material.SmoothPlastic
+	local ring = self:Ring()
+	ring.Name = "Dust"
 	ring.Color = Color3.fromRGB(240, 235, 225)
 	ring.Transparency = 0.35
 	ring.Size = V(0.05, 1.5, 1.5)
@@ -776,25 +782,71 @@ function Visuals:Update(dt)
 			e.anim:Evaluate(now, e.physRoot, e.base, e.feetWorld, oppParts, lookAt)
 		end
 	end
-	-- 3) применяем
-	local parts, cfs = {}, {}
+	-- 3) применяем: своя анимация из слота (Animator) или процедурная поза (Motor6D.Transform)
 	for _, e in ipairs(entries) do
 		if e.flight then
 			applyFlight(e, now)
 		end
-		local solved = e.anim.parts
-		for _, p in ipairs(e.list) do
-			local cf = solved[p.Name]
-			if cf then
-				table.insert(parts, p)
-				table.insert(cfs, cf)
+		if not self:SlotAnim(e) then
+			Body.Apply(e.body, e.anim.parts, e.root.CFrame)
+		end
+	end
+	self.referee:Update(dt, now)
+end
+
+-- Своя анимация для текущей ситуации (ReplicatedStorage/Animations). true — телом управляет Animator.
+function Visuals:SlotAnim(e)
+	local tr = e.anim.track
+	local onMat = e.model:GetAttribute("Wrestler") == true
+	local slot = AnimSlots.Pick(tr and tr.name or nil, e.info ~= nil, onMat, e.model:GetAttribute("Grip"))
+	local anim = AnimSlots.Get(slot)
+	local playing = nil
+	if anim then
+		local track = e.tracks[slot]
+		if not track then
+			local hum = e.model:FindFirstChildOfClass("Humanoid")
+			local animator = hum and hum:FindFirstChildOfClass("Animator")
+			if animator then
+				local ok, t = pcall(function()
+					return animator:LoadAnimation(anim)
+				end)
+				if ok and t then
+					t.Looped = anim:GetAttribute("Loop") == true
+					t.Priority = Enum.AnimationPriority.Action
+					e.tracks[slot] = t
+					track = t
+				end
+			end
+		end
+		if track then
+			-- разовый приём играем один раз на каждый запуск клипа; цикл — пока ситуация длится
+			local key = tr or slot
+			if track.IsPlaying then
+				playing = slot
+			elseif track.Looped or e.slotKey ~= key then
+				Body.Release(e.body)
+				track:Play(0.12, 1, anim:GetAttribute("Speed") or 1)
+				e.slotKey = key
+				playing = slot
 			end
 		end
 	end
-	self.referee:Update(dt, now, parts, cfs)
-	if #parts > 0 then
-		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	for s, t in pairs(e.tracks) do
+		if s ~= playing and t.IsPlaying then
+			t:Stop(0.15)
+		end
 	end
+	return playing ~= nil
+end
+
+-- После шага Animator (PreSimulation): вернуть наши Transform, чтобы он их не сбросил
+function Visuals:Reapply()
+	for _, e in pairs(self.ws) do
+		if e.body.xf and next(e.body.xf) then
+			Body.Reapply(e.body)
+		end
+	end
+	self.referee:Reapply()
 end
 
 -- Для камеры

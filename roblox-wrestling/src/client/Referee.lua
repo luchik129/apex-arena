@@ -11,7 +11,7 @@ local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Rig = require(Shared:WaitForChild("Rig"))
+local Body = require(Shared:WaitForChild("Body"))
 local Pose = require(Shared:WaitForChild("Pose"))
 local Stances = require(Shared:WaitForChild("Stances"))
 local Animator = require(Shared:WaitForChild("Animator"))
@@ -22,18 +22,6 @@ local S = Stances.P
 
 local Referee = {}
 Referee.__index = Referee
-
--- дополнительные детали судьи: полоски на рубашке и браслеты
-local EXTRAS = {
-	{ "StripeF1", "Torso", V(0.16, 1.58, 1.02), CFrame.new(-0.55, 0, 0) },
-	{ "StripeF2", "Torso", V(0.16, 1.58, 1.02), CFrame.new(0, 0, 0) },
-	{ "StripeF3", "Torso", V(0.16, 1.58, 1.02), CFrame.new(0.55, 0, 0) },
-	{ "StripeP1", "Pelvis", V(0.16, 0.2, 0.92), CFrame.new(-0.4, 0.3, 0) },
-	{ "StripeP2", "Pelvis", V(0.16, 0.2, 0.92), CFrame.new(0.4, 0.3, 0) },
-	{ "BandL", "LowerArmL", V(0.5, 0.22, 0.5), CFrame.new(0, -0.35, 0) },
-	{ "BandR", "LowerArmR", V(0.5, 0.22, 0.5), CFrame.new(0, -0.35, 0) },
-	{ "Whistle", "Head", V(0.14, 0.14, 0.3), CFrame.new(0.15, -0.42, -0.62) },
-}
 
 local function flat(v)
 	return V(v.X, 0, v.Z)
@@ -62,71 +50,23 @@ function Referee:Whistle(long)
 	end
 end
 
+-- Судья — копия готового R15-рига ReplicatedStorage/Rigs/Referee (полоски, браслеты и свисток
+-- уже приварены к нему). Корень закреплён, позу ставит Body через Motor6D.
 function Referee:Make(id)
-	local C = Config.Colors
-	local pal = {
-		Skin = C.Skin[2], Singlet = C.RefShirt, Trim = C.RefStripe, Shoe = C.Shoe,
-		Headgear = C.Skin[2], Anklet = C.RefPants, Eye = Color3.fromRGB(20, 20, 20), Hair = Color3.fromRGB(30, 30, 30),
-	}
-	local model, parts, list = Rig.Build("Referee" .. id, pal)
-	for _, n in ipairs({ "UpperLegL", "UpperLegR", "LowerLegL", "LowerLegR", "ShortL", "ShortR" }) do
-		parts[n].Color = C.RefPants
-	end
-	for _, n in ipairs({ "UpperArmL", "UpperArmR", "Chest", "StrapL", "StrapR", "Stripe" }) do
-		parts[n].Color = C.RefShirt
-	end
-	for _, n in ipairs({ "EarL", "EarR", "Strap", "ChinStrap", "Anklet" }) do
-		parts[n].Transparency = 1
-	end
-	local extras = {}
-	for _, d in ipairs(EXTRAS) do
-		local p = Instance.new("Part")
-		p.Name = d[1]
-		p.Size = d[3]
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.Material = Enum.Material.SmoothPlastic
-		if d[1] == "BandL" then
-			p.Color = C.AnkleA
-		elseif d[1] == "BandR" then
-			p.Color = C.AnkleB
-		elseif d[1] == "Whistle" then
-			p.Color = Color3.fromRGB(200, 200, 210)
-			p.Material = Enum.Material.Metal
-		else
-			p.Color = C.RefStripe
-		end
-		p.Parent = model
-		table.insert(list, p)
-		extras[d[1]] = p
-	end
+	local template = ReplicatedStorage:WaitForChild("Rigs"):WaitForChild("Referee")
+	local model = template:Clone()
+	model.Name = "Referee" .. id
 	model.Parent = self.visuals.folder
-
-	-- табличка над головой: очки, счёт ниар-фолла, «STALLING» и т.п.
-	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(160, 60)
-	bb.StudsOffset = V(0, 3.2, 0)
-	bb.AlwaysOnTop = false
-	bb.Enabled = false -- всё важное показывает интерфейс; над судьёй ничего не висит
-	bb.Adornee = parts.Head
-	bb.Parent = model
-	local tl = Instance.new("TextLabel")
-	tl.Size = UDim2.fromScale(1, 1)
-	tl.BackgroundTransparency = 1
-	tl.Font = Enum.Font.GothamBlack
-	tl.TextScaled = true
-	tl.TextColor3 = Color3.new(1, 1, 1)
-	tl.TextStrokeTransparency = 0.2
-	tl.Text = ""
-	tl.Parent = bb
+	local body = Body.Bind(model)
+	local head = body.parts.Head
+	local bb = head and head:FindFirstChild("Label")
+	local tl = bb and bb:FindFirstChild("Text")
 	local r = {
 		id = id,
 		model = model,
-		parts = parts,
-		list = list,
-		extras = extras,
+		body = body,
+		parts = body.parts,
+		list = body.list,
 		anim = Animator.new(),
 		pos = nil,
 		vel = Vector3.zero,
@@ -143,6 +83,9 @@ function Referee:Make(id)
 end
 
 function Referee:Label(r, text, color, dur)
+	if not r.label then
+		return
+	end
 	r.label.Text = text
 	r.label.TextColor3 = color or Color3.new(1, 1, 1)
 	r.labelUntil = Net.Now() + (dur or 1.6)
@@ -395,13 +338,19 @@ function Referee:SetFade(id, alpha)
 	end
 end
 
+function Referee:Reapply()
+	for _, r in pairs(self.refs) do
+		Body.Reapply(r.body)
+	end
+end
+
 -- где сейчас судья (для камеры)
 function Referee:Position(id)
 	local r = id and self.refs[id]
 	return r and r.pos or nil
 end
 
-function Referee:Update(dt, now, partsOut, cfsOut)
+function Referee:Update(dt, now)
 	local matches = ReplicatedStorage:FindFirstChild("Matches")
 	local alive = {}
 	if matches then
@@ -410,7 +359,7 @@ function Referee:Update(dt, now, partsOut, cfsOut)
 			if id and (f:GetAttribute("NameA") or "") ~= "" and (f:GetAttribute("NameB") or "") ~= "" then
 				alive[id] = true
 				local r = self.refs[id] or self:Make(id)
-				self:Step(r, dt, now, partsOut, cfsOut)
+				self:Step(r, dt, now)
 			end
 		end
 	end
@@ -422,7 +371,7 @@ function Referee:Update(dt, now, partsOut, cfsOut)
 	end
 end
 
-function Referee:Step(r, dt, now, partsOut, cfsOut)
+function Referee:Step(r, dt, now)
 	local target, posture, look, a, b = self:Target(r, r.id, now)
 	if not target then
 		return
@@ -489,21 +438,13 @@ function Referee:Step(r, dt, now, partsOut, cfsOut)
 	end
 	local lookAt = (look or r.pos) + V(0, 1.5, 0)
 	r.anim:Evaluate(now, rootCF, base, feetWorld, pseudo, lookAt)
-	local solved = r.anim.parts
-	for _, ex in ipairs(EXTRAS) do
-		local pcf = solved[ex[2]]
-		if pcf then
-			solved[ex[1]] = pcf * ex[4]
-		end
+	-- закреплённый корень — под тазом судьи, позу частей ставят суставы
+	local hrpCF = rootCF * CFrame.new(0, Config.Character.GroundOffset, 0)
+	if r.body.hrp then
+		r.body.hrp.CFrame = hrpCF
 	end
-	for _, p in ipairs(r.list) do
-		local cf = solved[p.Name]
-		if cf then
-			table.insert(partsOut, p)
-			table.insert(cfsOut, cf)
-		end
-	end
-	if now > r.labelUntil and r.label.Text ~= "" then
+	Body.Apply(r.body, r.anim.parts, hrpCF)
+	if r.label and now > r.labelUntil and r.label.Text ~= "" then
 		r.label.Text = ""
 	end
 end

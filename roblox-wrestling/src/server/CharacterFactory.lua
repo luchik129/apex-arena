@@ -1,75 +1,58 @@
 --!nonstrict
--- Физический «персонаж» — невидимая капсула (корень + Humanoid).
--- Видимое блочное тело рисует каждый клиент сам (src/client/Visuals.lua),
--- поэтому никакие анимации Roblox, R6/R15 или аватары не мешают.
+-- Персонажи — готовые R15-риги из assets/rigs (Humanoid + Animator + Motor6D):
+--   StarterPlayer/StarterCharacter — игроки (Roblox сам клонирует при спавне),
+--   ReplicatedStorage/Rigs/Wrestler — бот (клонируем здесь).
+-- Физику двигает только невидимый HumanoidRootPart; части тела массы не имеют и ни с чем
+-- не сталкиваются (CanCollide = false), поэтому никакого «взрыва» коллизий при сближении.
+-- Позу частей на каждом клиенте ставит Body (Motor6D.Transform) или Animator.
 local PhysicsService = game:GetService("PhysicsService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
-
 local CharacterFactory = {}
 
-local GROUP = "Wrestler"
+CharacterFactory.Group = "Wrestler"
 
 function CharacterFactory.SetupCollisionGroups()
+	local G = CharacterFactory.Group
 	pcall(function()
-		PhysicsService:RegisterCollisionGroup(GROUP)
+		PhysicsService:RegisterCollisionGroup(G)
 	end)
-	-- борцы не толкают друг друга физикой: дистанцию держит наш контроллер
-	PhysicsService:CollisionGroupSetCollidable(GROUP, GROUP, false)
+	-- борцы не толкают друг друга физикой: дистанцию держит логика матча
+	PhysicsService:CollisionGroupSetCollidable(G, G, false)
+end
+
+-- Все детали персонажа — в группу борцов; тело (кроме корня) — без столкновений и массы
+function CharacterFactory.Prepare(model)
+	local root = model:FindFirstChild("HumanoidRootPart")
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.CollisionGroup = CharacterFactory.Group
+			if d ~= root then
+				d.CanCollide = false
+				d.CanTouch = false
+				d.CanQuery = false
+				d.Massless = true
+			end
+		end
+	end
+	return model
+end
+
+function CharacterFactory.Template()
+	local rigs = ReplicatedStorage:WaitForChild("Rigs", 30)
+	return rigs and rigs:WaitForChild("Wrestler", 30)
 end
 
 function CharacterFactory.Make(name)
-	local C = Config.Character
-	local model = Instance.new("Model")
+	local model = CharacterFactory.Template():Clone()
 	model.Name = name or "Wrestler"
-
-	local root = Instance.new("Part")
-	root.Name = "HumanoidRootPart"
-	root.Size = C.RootSize
-	root.Transparency = 1
-	root.CanCollide = true
-	root.CanTouch = false
-	root.CollisionGroup = GROUP
-	root.CFrame = CFrame.new(0, C.GroundOffset, 0)
-	root.Parent = model
-
-	local head = Instance.new("Part")
-	head.Name = "Head"
-	head.Size = Vector3.new(1, 1, 1)
-	head.Transparency = 1
-	head.CanCollide = false
-	head.CanTouch = false
-	head.CanQuery = false
-	head.Massless = true
-	head.CollisionGroup = GROUP
-	head.CFrame = root.CFrame * CFrame.new(0, 1.6, 0)
-	head.Parent = model
-
-	local neck = Instance.new("Motor6D")
-	neck.Name = "Neck"
-	neck.Part0 = root
-	neck.Part1 = head
-	neck.C0 = CFrame.new(0, 1.6, 0)
-	neck.Parent = root
-
-	local hum = Instance.new("Humanoid")
-	hum.RigType = Enum.HumanoidRigType.R15
-	hum.HipHeight = C.HipHeight
-	hum.WalkSpeed = 0
-	hum.UseJumpPower = true
-	hum.JumpPower = 0
-	hum.AutoRotate = false
-	hum.RequiresNeck = false
-	hum.BreakJointsOnDeath = false
-	hum.MaxHealth = 1e6
-	hum.Health = 1e6
-	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-	hum.Parent = model
-
-	model.PrimaryPart = root
-	return model
+	-- боту не нужны табличка игрока и «вызов на схватку»
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local prompt = root and root:FindFirstChild("ChallengePrompt")
+	if prompt then
+		prompt:Destroy()
+	end
+	return CharacterFactory.Prepare(model)
 end
 
 return CharacterFactory

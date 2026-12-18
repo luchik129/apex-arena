@@ -2,9 +2,134 @@
   "name": "FolkstyleWrestling",
   "tree": {
     "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "World": {
+        "$className": "Folder",
+        "Lobby": {
+          "$path": "assets/world/Lobby.rbxmx"
+        },
+        "WrestlingRoom": {
+          "$path": "assets/world/WrestlingRoom.rbxmx"
+        },
+        "Gym": {
+          "$path": "assets/world/Gym.rbxmx"
+        },
+        "District": {
+          "$path": "assets/world/District.rbxmx"
+        },
+        "StateFinals": {
+          "$path": "assets/world/StateFinals.rbxmx"
+        }
+      }
+    },
     "ReplicatedStorage": {
       "Shared": {
         "$path": "src/shared"
+      },
+      "Rigs": {
+        "$className": "Folder",
+        "Wrestler": {
+          "$path": "assets/rigs/Wrestler.rbxmx"
+        },
+        "Referee": {
+          "$path": "assets/rigs/Referee.rbxmx"
+        }
+      },
+      "FX": {
+        "$path": "assets/rigs/FX.rbxmx"
+      },
+      "Animations": {
+        "$className": "Folder",
+        "Stance": {
+          "$className": "Animation",
+          "$properties": {
+            "AnimationId": ""
+          },
+          "$attributes": {
+            "Loop": true,
+            "Speed": 1.0,
+            "Note": "neutral stance idle (loop)"
+          }
+        },
+        "HandFight": {
+          "$className": "Animation",
+          "$properties": {
+            "AnimationId": ""
+          },
+          "$attributes": {
+            "Loop": true,
+            "Speed": 1.0,
+            "Note": "collar/wrist tie hand fighting (loop)"
+          }
+        },
+        "HighCrotch": {
+          "$className": "Animation",
+          "$properties": {
+            "AnimationId": ""
+          },
+          "$attributes": {
+            "Loop": false,
+            "Speed": 1.0,
+            "Note": "high crotch shot"
+          }
+        },
+        "SingleLeg": {
+          "$className": "Animation",
+          "$properties": {
+            "AnimationId": ""
+          },
+          "$attributes": {
+            "Loop": false,
+            "Speed": 1.0,
+            "Note": "single leg shot"
+          }
+        },
+        "DoubleLeg": {
+          "$className": "Animation",
+          "$properties": {
+            "AnimationId": ""
+          },
+          "$attributes": {
+            "Loop": false,
+            "Speed": 1.0,
+            "Note": "double leg shot"
+          }
+        },
+        "Sprawl": {
+          "$className": "Animation",
+          "$properties": {
+            "AnimationId": ""
+          },
+          "$attributes": {
+            "Loop": false,
+            "Speed": 1.0,
+            "Note": "sprawl defense"
+          }
+        },
+        "Downblock": {
+          "$className": "Animation",
+          "$properties": {
+            "AnimationId": ""
+          },
+          "$attributes": {
+            "Loop": false,
+            "Speed": 1.0,
+            "Note": "downblock defense"
+          }
+        }
+      },
+      "Remotes": {
+        "$className": "Folder",
+        "Input": {
+          "$className": "RemoteEvent"
+        },
+        "Event": {
+          "$className": "RemoteEvent"
+        },
+        "Lobby": {
+          "$className": "RemoteEvent"
+        }
       }
     },
     "ServerScriptService": {
@@ -13,6 +138,9 @@
       }
     },
     "StarterPlayer": {
+      "StarterCharacter": {
+        "$path": "assets/rigs/Wrestler.rbxmx"
+      },
       "StarterPlayerScripts": {
         "Client": {
           "$path": "src/client"
@@ -25,11 +153,58 @@
     "Lighting": {
       "$properties": {
         "Technology": "Future",
-        "Brightness": 0.6,
+        "ClockTime": 14,
+        "Brightness": 2,
+        "Ambient": [
+          0.4314,
+          0.4235,
+          0.4078
+        ],
+        "OutdoorAmbient": [
+          0.549,
+          0.549,
+          0.549
+        ],
+        "EnvironmentDiffuseScale": 1,
+        "EnvironmentSpecularScale": 0.25,
         "GlobalShadows": true,
-        "ShadowSoftness": 0.4,
-        "EnvironmentDiffuseScale": 0.45,
-        "EnvironmentSpecularScale": 0.05
+        "ShadowSoftness": 0.25,
+        "ExposureCompensation": 0
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.2,
+          "Offset": 0.0,
+          "Color": [
+            0.78,
+            0.78,
+            0.78
+          ],
+          "Decay": [
+            0.42,
+            0.44,
+            0.49
+          ],
+          "Glare": 0.0,
+          "Haze": 0.0
+        }
+      },
+      "Sky": {
+        "$className": "Sky"
+      },
+      "GymGrade": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Brightness": 0.0,
+          "Contrast": 0.05,
+          "Saturation": 0.0,
+          "TintColor": [
+            1.0,
+            0.98,
+            0.957
+          ]
+        }
       }
     }
   }

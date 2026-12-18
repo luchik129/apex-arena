@@ -7,14 +7,13 @@
 local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterPlayer = game:GetService("StarterPlayer")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
 local Locations = require(Shared:WaitForChild("Locations"))
 
-local Arena = require(script.Parent.Arena)
+local World = require(script.Parent.World)
 local CharacterFactory = require(script.Parent.CharacterFactory)
 local Match = require(script.Parent.Match)
 local Profiles = require(script.Parent.Profiles)
@@ -31,8 +30,8 @@ local INTRO = { ranked = 3.5, friendly = 3.0, bot = 2.2 }
 local LONG_WAIT = 25 -- после стольких секунд в очереди предложим бота
 
 local LobbyRemote, InputRemote
-local lobby -- результат Arena.BuildLobby
-local locs = {} -- id -> результат Arena.BuildLocation
+local lobby -- результат World.Lobby (готовое лобби из Workspace/World)
+local locs = {} -- id -> результат World.Location
 
 local function now()
 	return workspace:GetServerTimeNow()
@@ -96,33 +95,9 @@ function Game.UpdateNameTag(player)
 	if not head then
 		return
 	end
-	local bb = head:FindFirstChild("NameTag")
+	local bb = head:FindFirstChild("NameTag") -- есть в шаблоне персонажа (assets/rigs/Wrestler)
 	if not bb then
-		bb = Instance.new("BillboardGui")
-		bb.Name = "NameTag"
-		bb.Size = UDim2.fromOffset(180, 44)
-		bb.StudsOffset = Vector3.new(0, 2.6, 0)
-		bb.MaxDistance = 60
-		bb.AlwaysOnTop = false
-		bb.Parent = head
-		local n = Instance.new("TextLabel")
-		n.Name = "N"
-		n.BackgroundTransparency = 1
-		n.Size = UDim2.new(1, 0, 0.55, 0)
-		n.Font = Enum.Font.GothamBlack
-		n.TextScaled = true
-		n.TextColor3 = Color3.new(1, 1, 1)
-		n.TextStrokeTransparency = 0.5
-		n.Parent = bb
-		local r = Instance.new("TextLabel")
-		r.Name = "R"
-		r.BackgroundTransparency = 1
-		r.Position = UDim2.new(0, 0, 0.58, 0)
-		r.Size = UDim2.new(1, 0, 0.42, 0)
-		r.Font = Enum.Font.GothamBold
-		r.TextScaled = true
-		r.TextStrokeTransparency = 0.6
-		r.Parent = bb
+		return
 	end
 	local p = Profiles.Get(player)
 	local rating = p and p.rating or Ranks.Start
@@ -655,22 +630,19 @@ end
 -- Игроки
 ------------------------------------------------------------------------------------------
 local function setupCharacter(player, char)
-	char:WaitForChild("HumanoidRootPart")
+	local root = char:WaitForChild("HumanoidRootPart")
+	CharacterFactory.Prepare(char)
 	char:SetAttribute("Skin", (player.UserId % 4) + 1)
 	CollectionService:AddTag(char, "Body")
-	-- «вызвать на схватку»: подсказка на персонаже (свою кнопку клиент прячет сам)
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "ChallengePrompt"
-	prompt.ActionText = "Challenge"
-	prompt.ObjectText = player.DisplayName
-	prompt.HoldDuration = 0.4
-	prompt.MaxActivationDistance = 10
-	prompt.RequiresLineOfSight = false
-	prompt.KeyboardKeyCode = Enum.KeyCode.F
-	prompt.Parent = char.HumanoidRootPart
-	prompt.Triggered:Connect(function(by)
-		Game.Challenge(by, player)
-	end)
+	-- «вызвать на схватку»: подсказка уже в шаблоне (свою кнопку клиент прячет сам)
+	local prompt = root:FindFirstChild("ChallengePrompt")
+	if prompt then
+		prompt.ObjectText = player.DisplayName
+		prompt.Enabled = true
+		prompt.Triggered:Connect(function(by)
+			Game.Challenge(by, player)
+		end)
+	end
 	Game.UpdateNameTag(player)
 	local s = Game.ps[player]
 	if s and s.state ~= "match" then
@@ -699,6 +671,7 @@ function Game.OnPlayerAdded(player)
 	end)
 	Game.SyncProfile(player)
 	setState(player, "lobby")
+	player.CanLoadCharacterAppearance = false -- свой риг, без одежды/аксессуаров аватара
 	player:LoadCharacter()
 	Game.RefreshServerBoard()
 	-- новичок: сразу обучение (можно пропустить)
@@ -788,24 +761,17 @@ end
 function Game.Start()
 	Players.CharacterAutoLoads = false
 	CharacterFactory.SetupCollisionGroups()
-	local template = CharacterFactory.Make("StarterCharacter")
-	local old = StarterPlayer:FindFirstChild("StarterCharacter")
-	if old then
-		old:Destroy()
-	end
-	template.Parent = StarterPlayer
 
 	InputRemote = Net.Get("Input")
 	Net.Get("Event")
 	LobbyRemote = Net.Get("Lobby")
 
-	-- мир: лобби + локации с коврами
-	Arena.SetupLighting()
-	lobby = Arena.BuildLobby(Locations.ById.lobby)
+	-- мир уже в Workspace/World: находим лобби и ковры всех залов
+	lobby = World.Lobby(Locations.ById.lobby)
 	local id = 0
 	for _, def in ipairs(Locations.List) do
 		if def.style then
-			local r = Arena.BuildLocation(def)
+			local r = World.Location(def)
 			locs[def.id] = r
 			for _, cf in ipairs(r.mats) do
 				id = id + 1

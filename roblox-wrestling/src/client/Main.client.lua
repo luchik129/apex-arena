@@ -160,6 +160,17 @@ end)
 RunService:BindToRenderStep("WrestleVisuals", Enum.RenderPriority.Camera.Value - 1, function(dt)
 	visuals:Update(dt)
 end)
+-- Animator пишет Motor6D.Transform между кадрами; возвращаем наши позы после него
+local okPre = pcall(function()
+	RunService.PreSimulation:Connect(function()
+		visuals:Reapply()
+	end)
+end)
+if not okPre then
+	RunService.Stepped:Connect(function()
+		visuals:Reapply()
+	end)
+end
 RunService:BindToRenderStep("WrestleCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	cameraRig:Update(dt)
 end)

@@ -18,14 +18,9 @@ function LocationFX.new(onEnter)
 	return self
 end
 
+-- цветокоррекция лежит в Lighting (default.project.json); если её удалили — просто не трогаем
 local function cc()
-	local c = Lighting:FindFirstChild("GymGrade")
-	if not c then
-		c = Instance.new("ColorCorrectionEffect")
-		c.Name = "GymGrade"
-		c.Parent = Lighting
-	end
-	return c
+	return Lighting:FindFirstChild("GymGrade")
 end
 
 function LocationFX:Apply(loc, instant)
@@ -41,11 +36,14 @@ function LocationFX:Apply(loc, instant)
 		OutdoorAmbient = L.OutdoorAmbient,
 		ExposureCompensation = L.Exposure,
 	}):Play()
-	TweenService:Create(cc(), info, {
-		Saturation = L.Saturation,
-		Contrast = L.Contrast,
-		TintColor = L.Tint,
-	}):Play()
+	local grade = cc()
+	if grade then
+		TweenService:Create(grade, info, {
+			Saturation = L.Saturation,
+			Contrast = L.Contrast,
+			TintColor = L.Tint,
+		}):Play()
+	end
 end
 
 function LocationFX:Update(dt)
