@@ -118,6 +118,15 @@ function Neutral.Install(Match)
 		if shot.fakeBoost then
 			scale = scale * 0.75
 		end
+		-- WASD: проход «с угла» (кружил перед ним) и защитник, отходящий назад
+		local P = Config.Push
+		if shot.angle then
+			scale = scale * P.Angle
+		end
+		local op = opp.push
+		if op and op.f <= -P.HoldAt and now() - op.t < P.Stale then
+			scale = scale * P.BackOff
+		end
 		return scale * (0.6 + 0.4 * self:Eff(opp))
 	end
 
@@ -145,6 +154,12 @@ function Neutral.Install(Match)
 			scale = scale * Moves.FakeOpeningScale
 		end
 		scale = scale * (1 + 0.4 * (1 - w.stamina / Config.Stamina.Max))
+		-- WASD: проход на шаге вперёд готовится быстрее
+		local P = Config.Push
+		local push = w.push
+		if push and push.f >= P.HoldAt and t - push.t < P.Stale then
+			scale = scale * P.Penetration
+		end
 		scale = scale * (opts.scale or 1)
 		-- бот проходит медленнее на лёгких уровнях (и совсем медленно в обучении) — успеваешь понять
 		if w.bot then
@@ -159,7 +174,11 @@ function Neutral.Install(Match)
 		w.snapPending = false
 		w.lastAttempt = t
 		local shot = { name = name, slot = slot, t0 = t, windup = windup, contact = contact, def = m,
-			wrist = wrist, fakeBoost = (w.fakeOpening or 0) > t }
+			wrist = wrist, fakeBoost = (w.fakeOpening or 0) > t,
+			angle = (w.lastSide ~= nil and t - w.lastSide <= P.AngleTime) }
+		if shot.angle and not w.bot then
+			self:Fx("ANGLE!", w, "info")
+		end
 		-- ws — окно защиты для кольца у соперника (сужается от хендфайта, финта, его усталости)
 		local id = self:SetAction(w, name, t, windup + m.shoot + 2, windup + m.shoot + 2, speed,
 			{ ws = math.floor(self:DefWindowScale(w, opp, shot) * 100 + 0.5) / 100 })

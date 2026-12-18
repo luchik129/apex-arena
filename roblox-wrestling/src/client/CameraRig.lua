@@ -330,6 +330,16 @@ function CameraRig:Update(dt)
 		cf = cf * CFrame.new(math.noise(t, 0.3) * s * 0.4, math.noise(0.7, t) * s * 0.4, 0)
 			* CFrame.Angles(math.noise(t, 2.1) * s * 0.03, math.noise(3.3, t) * s * 0.03, math.noise(t, t) * s * 0.04)
 	end
+	-- тяжёлое дыхание уставшего: камера медленно «покачивается»
+	local stamina = char:GetAttribute("Stamina") or 100
+	local tiredK = math.clamp(1 - stamina / Config.Stamina.Tired, 0, 1)
+	if char:GetAttribute("Exhausted") then
+		tiredK = 1
+	end
+	if tiredK > 0 then
+		local tt = os.clock() * (2.2 + 2.5 * tiredK)
+		cf = cf * CFrame.new(0, math.sin(tt) * 0.06 * tiredK, 0) * CFrame.Angles(math.sin(tt) * 0.006 * tiredK, 0, 0)
+	end
 	cam.CFrame = cf
 	cam.Focus = CFrame.new(self.focus)
 

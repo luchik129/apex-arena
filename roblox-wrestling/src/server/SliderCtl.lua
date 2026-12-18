@@ -29,12 +29,32 @@ function SliderCtl.Install(Match)
 		if not me or not him then
 			return base
 		end
+		local S, P = Config.Stamina, Config.Push
+		local why = {}
 		local w = base
 		-- выносливость: свой газ сужает, газ соперника расширяет
 		w = w * (0.72 + 0.4 * me.stamina / 100) * (1.28 - 0.4 * him.stamina / 100)
+		if me.stamina < S.Tired then
+			table.insert(why, "-TIRED")
+		end
+		if him.stamina < S.Tired then
+			table.insert(why, "+HE'S TIRED")
+		end
 		-- инерция: кто ведёт по шкале
 		local lead = (role == "o") and (st.m or 0.5) or (1 - (st.m or 0.5))
 		w = w * (0.86 + 0.28 * lead)
+		if lead > 0.68 then
+			table.insert(why, "+LEADING")
+		end
+		-- WASD: давишь в нужную сторону — шире, в обратную — уже
+		local a = self:PushAlign(me, role)
+		if a > 0.3 then
+			w = w * (1 + P.Wider * a * ((me.stamina < S.Tired) and 0.5 or 1))
+			table.insert(why, "+PUSH")
+		elseif a < -0.3 then
+			w = w * (1 + P.Narrower * a)
+			table.insert(why, "-WRONG WAY")
+		end
 		-- соперник пассивен (ничего не держит)
 		if not self:CurrentHold(him) then
 			w = w * C.Passive
@@ -42,7 +62,10 @@ function SliderCtl.Install(Match)
 		-- недавний промах
 		if (me.slMissUntil or 0) > t then
 			w = w * C.MissShrink
+			table.insert(why, "-MISSED")
 		end
+		st.slWhy = st.slWhy or {}
+		st.slWhy[role] = table.concat(why, ",")
 		if self.tut then
 			w = w * C.Tutorial.Width
 		end
@@ -143,6 +166,9 @@ function SliderCtl.Install(Match)
 		st.sl = spec
 		st.slT = t
 		self.folder:SetAttribute("Slider", Slider.Pack(spec))
+		-- почему зоны такие (для подписей в интерфейсе)
+		self.folder:SetAttribute("SlWhyO", st.slWhy and st.slWhy.o or "")
+		self.folder:SetAttribute("SlWhyD", st.slWhy and st.slWhy.d or "")
 	end
 
 	-- вход в позицию / смена под-позиции
@@ -150,6 +176,8 @@ function SliderCtl.Install(Match)
 		local st = self.st
 		if not BATTLE[self.state] then
 			self.folder:SetAttribute("Slider", "")
+			self.folder:SetAttribute("SlWhyO", "")
+			self.folder:SetAttribute("SlWhyD", "")
 			return
 		end
 		st.sl = nil
@@ -171,7 +199,9 @@ function SliderCtl.Install(Match)
 			local C = Config.Slider
 			local ow, dw = self:SliderWidth("o", t), self:SliderWidth("d", t)
 			local v = self:SliderSpeed(t)
-			if math.abs(ow - st.sl.ow) > 0.012 or math.abs(dw - st.sl.dw) > 0.012 or math.abs(v - st.sl.v) > 0.03
+			local whyChanged = st.slWhy and (st.slWhy.o ~= (self.folder:GetAttribute("SlWhyO") or "")
+				or st.slWhy.d ~= (self.folder:GetAttribute("SlWhyD") or ""))
+			if whyChanged or math.abs(ow - st.sl.ow) > 0.012 or math.abs(dw - st.sl.dw) > 0.012 or math.abs(v - st.sl.v) > 0.03
 				or math.abs(self:SliderWobble() - st.sl.wb) > 0.02 then
 				self:SliderRebuild(nil)
 			else

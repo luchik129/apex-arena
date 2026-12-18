@@ -20,6 +20,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Context = require(Shared:WaitForChild("Context"))
 local TutorialSteps = require(Shared:WaitForChild("TutorialSteps"))
 local Slider = require(Shared:WaitForChild("Slider"))
+local Lighting = game:GetService("Lighting")
 
 local InputRemote = Net.Get("Input")
 
@@ -189,6 +190,7 @@ function HUD.new()
 	self:BuildStick()
 	self:BuildTutorial()
 	self:BuildCoach()
+	self:BuildStamina()
 	return self
 end
 
@@ -586,7 +588,7 @@ function HUD:BuildPosition()
 		Name = "Moment",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 0.83, 0),
-		Size = UDim2.fromOffset(380, 92),
+		Size = UDim2.fromOffset(380, 112),
 		BackgroundTransparency = 1,
 		Visible = false,
 	})
@@ -699,6 +701,26 @@ function HUD:BuildPosition()
 		ZIndex = 4,
 	})
 	textStroke(self.slTag, 2, 0.2)
+	-- под полоской: какую клавишу держать (горит, когда давишь правильно) и почему зона такая
+	self.slPush = text(holder, {
+		Position = UDim2.new(0, 0, 0, 92),
+		Size = UDim2.new(0.42, 0, 0, 16),
+		Font = FONT2,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "",
+		TextColor3 = Color3.fromRGB(190, 190, 196),
+	})
+	textStroke(self.slPush, 1.5, 0.3)
+	self.slWhy = text(holder, {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 92),
+		Size = UDim2.new(0.58, 0, 0, 16),
+		Font = FONT2,
+		RichText = true,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = "",
+	})
+	textStroke(self.slWhy, 1.5, 0.3)
 
 	-- подсказка «что делать» (над кнопками, у правого края)
 	self.prompt = text(self.gui, {
@@ -1271,6 +1293,183 @@ function HUD:ShowChoice(ev)
 end
 
 ------------------------------------------------------------------------------------------
+-- Полоска тайминга живая: её длина = твой контроль. Свежий, давишь правильно, ведёшь —
+-- полоска длиннее (и зона в пикселях крупнее); устал — короче и подрагивает.
+------------------------------------------------------------------------------------------
+function HUD:SliderLength(state, role, mw, char, dt)
+	local base = (Config.Slider.Width[state] or Config.Slider.Width.Leg)[role] or 0.15
+	local k = math.clamp(mw / base, 0.4, 1.6)
+	local target = math.clamp(0.5 + 0.38 * k, 0.6, 1.08)
+	self.slLen = self.slLen and (self.slLen + (target - self.slLen) * math.min(1, dt * 6)) or target
+	local stam = char and (char:GetAttribute("Stamina") or 100) or 100
+	local jitter = 0
+	if stam < Config.Stamina.Tired then
+		local amp = (1 - stam / Config.Stamina.Tired) * 2.5
+		jitter = math.sin(os.clock() * 31) * amp
+	end
+	self.slTrack.Size = UDim2.new(self.slLen, 0, 0, 22)
+	self.slTrack.Position = UDim2.new(0.5, jitter, 0, 62)
+end
+
+local PUSH_KEYS = {
+	kb = { F = "HOLD W ▲", B = "HOLD S ▼", S = "HOLD A / D ◀▶" },
+	pad = { F = "STICK ▲", B = "STICK ▼", S = "STICK ◀▶" },
+	touch = { F = "THUMB ▲", B = "THUMB ▼", S = "THUMB ◀▶" },
+}
+
+function HUD:SliderHints(f, state, role)
+	local pref = Config.Push[state] and Config.Push[state][role]
+	if pref and self.input then
+		local mv = self.input:GetMove()
+		local a = (pref == "F" and mv.Y) or (pref == "B" and -mv.Y) or math.abs(mv.X)
+		local on = a >= Config.Push.HoldAt
+		self.slPush.Text = (PUSH_KEYS[self:Device()] or PUSH_KEYS.kb)[pref] .. (on and "  ✓" or "")
+		self.slPush.TextColor3 = on and Color3.fromRGB(130, 240, 160) or Color3.fromRGB(190, 190, 196)
+	else
+		self.slPush.Text = ""
+	end
+	local why = f:GetAttribute((role == "o") and "SlWhyO" or "SlWhyD") or ""
+	local out = {}
+	for item in string.gmatch(why, "[^,]+") do
+		local sign, label = item:sub(1, 1), item:sub(2)
+		local col = (sign == "+") and "#82F0A0" or "#FF8A78"
+		table.insert(out, string.format('<font color="%s">%s %s</font>', col, (sign == "+") and "▲" or "▼", label))
+	end
+	self.slWhy.Text = table.concat(out, "   ")
+end
+
+------------------------------------------------------------------------------------------
+-- Выносливость: своя полоса внизу по центру, подписи «устал / выдохся», дыхание по краям
+-- экрана и обесцвечивание картинки, когда сил мало
+------------------------------------------------------------------------------------------
+function HUD:BuildStamina()
+	local h = frame(self.gui, {
+		Name = "Stamina",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -8),
+		Size = UDim2.fromOffset(300, 38),
+		BackgroundTransparency = 1,
+		Visible = false,
+	})
+	self.stam = h
+	self.stamStatus = text(h, {
+		Size = UDim2.new(1, 0, 0, 15),
+		Font = FONT2,
+		Text = "",
+	})
+	textStroke(self.stamStatus, 1.5, 0.3)
+	local bg = frame(h, {
+		Position = UDim2.new(0, 0, 0, 19),
+		Size = UDim2.new(1, 0, 0, 16),
+		BackgroundColor3 = Color3.fromRGB(24, 24, 28),
+		BackgroundTransparency = 0.2,
+	})
+	corner(bg)
+	self.stamBg = bg
+	self.stamStroke = stroke(bg, 2, WHITE, 0.75)
+	self.stamFill = frame(bg, {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(110, 200, 120),
+	})
+	corner(self.stamFill)
+	-- отметка «устал»
+	frame(bg, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(Config.Stamina.Tired / Config.Stamina.Max, 0.5),
+		Size = UDim2.new(0, 2, 1, 4),
+		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 0.5,
+		ZIndex = 2,
+	})
+	self.stamLabel = text(bg, {
+		Size = UDim2.fromScale(1, 1),
+		Font = FONT2,
+		Text = "STAMINA",
+		TextTransparency = 0.15,
+		ZIndex = 3,
+	})
+	textStroke(self.stamLabel, 1.2, 0.4)
+	-- края экрана: темнеют и «дышат», когда сил мало
+	self.vig = {}
+	local sides = {
+		{ UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0.18, 0), 90 },
+		{ UDim2.new(0, 0, 0.82, 0), UDim2.new(1, 0, 0.18, 0), -90 },
+		{ UDim2.new(0, 0, 0, 0), UDim2.new(0.14, 0, 1, 0), 0 },
+		{ UDim2.new(0.86, 0, 0, 0), UDim2.new(0.14, 0, 1, 0), 180 },
+	}
+	for _, sd in ipairs(sides) do
+		local v = frame(self.gui, {
+			Name = "Fatigue",
+			Position = sd[1],
+			Size = sd[2],
+			BackgroundColor3 = Color3.fromRGB(60, 8, 8),
+			BackgroundTransparency = 1,
+			ZIndex = 0,
+			Active = false,
+		})
+		local g = Instance.new("UIGradient")
+		g.Rotation = sd[3]
+		g.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
+		g.Parent = v
+		table.insert(self.vig, v)
+	end
+end
+
+function HUD:UpdateStamina(char, show, dt)
+	self.stam.Visible = show
+	local S = Config.Stamina
+	local s = (show and char) and (char:GetAttribute("Stamina") or S.Max) or S.Max
+	local exhausted = show and char and char:GetAttribute("Exhausted") == true
+	local frac = math.clamp(s / S.Max, 0, 1)
+	self.stamShown = self.stamShown and (self.stamShown + (frac - self.stamShown) * math.min(1, dt * 8)) or frac
+	local rising = frac > (self.stamPrev or frac) + 1e-4
+	self.stamPrev = frac
+	local t = os.clock()
+	local level = 0 -- 0 — норма, 1 — устал, 2 — выдохся
+	if show then
+		self.stamFill.Size = UDim2.fromScale(self.stamShown, 1)
+		local col
+		if exhausted or s < S.Gassed then
+			level = 2
+			col = Color3.fromRGB(235, 70, 60)
+			self.stamStatus.Text = exhausted and "EXHAUSTED — STOP AND BREATHE" or "GASSED — NO SHOTS"
+			self.stamStatus.TextColor3 = Color3.fromRGB(255, 120, 100)
+		elseif s < S.Tired then
+			level = 1
+			col = Color3.fromRGB(240, 170, 60)
+			self.stamStatus.Text = rising and "TIRED — RECOVERING ▲" or "TIRED — EASE OFF"
+			self.stamStatus.TextColor3 = Color3.fromRGB(255, 200, 120)
+		else
+			col = Color3.fromRGB(110, 200, 120)
+			self.stamStatus.Text = (rising and frac < 0.98) and "RECOVERING ▲" or ""
+			self.stamStatus.TextColor3 = Color3.fromRGB(190, 230, 200)
+		end
+		self.stamFill.BackgroundColor3 = col
+		local pulse = (level > 0) and (0.5 + 0.5 * math.sin(t * (level == 2 and 9 or 5))) or 0
+		self.stamStroke.Color = (level > 0) and col or WHITE
+		self.stamStroke.Transparency = (level > 0) and (0.6 - 0.5 * pulse) or 0.75
+		self.stamLabel.Text = string.format("STAMINA  %d", math.floor(s + 0.5))
+	end
+	-- дыхание по краям экрана (чем меньше сил, тем сильнее и чаще)
+	local tiredK = show and math.clamp(1 - s / S.Tired, 0, 1) or 0
+	if exhausted then
+		tiredK = 1
+	end
+	local breath = 0.5 + 0.5 * math.sin(t * (2.2 + 2.5 * tiredK))
+	local alpha = tiredK * (0.35 + 0.25 * breath)
+	for _, v in ipairs(self.vig) do
+		v.BackgroundTransparency = 1 - alpha
+	end
+	-- картинка слегка обесцвечивается (Lighting/Fatigue из default.project.json)
+	local fx = Lighting:FindFirstChild("Fatigue")
+	if fx then
+		fx.Enabled = tiredK > 0.01
+		fx.Saturation = -0.45 * tiredK
+		fx.Contrast = 0.08 * tiredK
+	end
+end
+
+------------------------------------------------------------------------------------------
 -- Каждый кадр
 ------------------------------------------------------------------------------------------
 function HUD:Update(dt)
@@ -1286,8 +1485,9 @@ function HUD:Update(dt)
 		self.coach.Visible = false
 	end
 	-- тренер не должен закрывать шкалу момента
-	self.coach.Position = self.moment.Visible and UDim2.new(0.5, 0, 0.83, -112) or UDim2.fromScale(0.5, 0.71)
+	self.coach.Position = self.moment.Visible and UDim2.new(0.5, 0, 0.83, -132) or UDim2.fromScale(0.5, 0.71)
 	self.scoreboard.Visible = f ~= nil
+	self:UpdateStamina(char, wrestling, dt)
 	if not wrestling then
 		self.moment.Visible = false
 		self.advBar.Visible = false
@@ -1406,9 +1606,13 @@ function HUD:Update(dt)
 		-- ползунок тайминга
 		local spec = Slider.FromFolder(f, now)
 		self.slTrack.Visible = spec ~= nil
+		self.slPush.Visible = spec ~= nil
+		self.slWhy.Visible = spec ~= nil
 		if spec then
 			local his = (role == "o") and "d" or "o"
 			local mc, mw, mp = spec[role .. "c"], spec[role .. "w"], spec[role .. "p"]
+			self:SliderLength(state, role, mw, char, dt)
+			self:SliderHints(f, state, role)
 			local hc, hw = spec[his .. "c"], spec[his .. "w"]
 			self.slMine.Position = UDim2.fromScale(mc, 0.5)
 			self.slMine.Size = UDim2.fromScale(mw, 0.86)

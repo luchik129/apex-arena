@@ -205,6 +205,15 @@
             0.957
           ]
         }
+      },
+      "Fatigue": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Enabled": false,
+          "Saturation": 0.0,
+          "Contrast": 0.0,
+          "Brightness": 0.0
+        }
       }
     }
   }

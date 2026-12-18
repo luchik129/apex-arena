@@ -559,6 +559,21 @@ function Visuals:BuildBase(e, rootCF, oppE, now)
 			b.chest = b.chest + V(8, -10, 0)
 		end
 	end
+	-- устал: голова вниз, плечи «висят», руки опускаются (видно и сопернику)
+	local tired = math.clamp((Config.Stamina.Tired / 100 - stam) / (Config.Stamina.Tired / 100), 0, 1)
+	if model:GetAttribute("Exhausted") then
+		tired = 1
+	end
+	if tired > 0 and grip == "" then
+		b.head = b.head + V(14 * tired, 0, 0)
+		b.chest = b.chest + V(7 * tired, 0, 0)
+		if b.handL then
+			b.handL = b.handL + V(0, -0.45 * tired, -0.25 * tired)
+		end
+		if b.handR then
+			b.handR = b.handR + V(0, -0.45 * tired, -0.25 * tired)
+		end
+	end
 	return b, false
 end
 

@@ -273,6 +273,20 @@ end
 ------------------------------------------------------------------------------------------
 -- Кадр
 ------------------------------------------------------------------------------------------
+-- Направление WASD/стика для сервера (Config.Push): f — «в него»(+)/«от него»(−), s — вбок.
+-- Шлём только при изменении (шаг 0.5) и раз в 0.6 с, пока держишь, — сервер считает старое устаревшим.
+function Controller:SendPush(f, s)
+	f = math.floor(math.clamp(f, -1, 1) * 2 + 0.5) / 2
+	s = math.floor(math.clamp(s, 0, 1) * 2 + 0.5) / 2
+	local t = os.clock()
+	local changed = f ~= self.pushF or s ~= self.pushS
+	local refresh = (f ~= 0 or s ~= 0) and t - (self.pushSent or 0) > 0.6
+	if changed or refresh then
+		self.pushF, self.pushS, self.pushSent = f, s, t
+		InputRemote:FireServer("Push", f, s)
+	end
+end
+
 function Controller:Update(dt)
 	if not self:Active() then
 		return
@@ -283,6 +297,9 @@ function Controller:Update(dt)
 		hum:Move(Vector3.zero)
 		local lv = root.CFrame.LookVector
 		self.yaw = math.atan2(-lv.X, -lv.Z)
+		-- в позициях: W — давить в него, S — назад, A/D — вбок (по клавишам/стику напрямую)
+		local mv = self.input:GetMove()
+		self:SendPush(mv.Y, math.abs(mv.X))
 		return
 	end
 	local now = Net.Now()
@@ -317,6 +334,13 @@ function Controller:Update(dt)
 	local wish = cr * mv.X + cf * mv.Y
 	if wish.Magnitude > 1 then
 		wish = wish.Unit
+	end
+	-- в стойке направление считаем относительно соперника: к нему / от него / кружение
+	if dirOpp and dist < M.LockOnRange then
+		local side = dirOpp:Cross(Vector3.yAxis)
+		self:SendPush(wish:Dot(dirOpp), math.abs(wish:Dot(side)))
+	else
+		self:SendPush(0, 0)
 	end
 
 	-- разворот: к сопернику (lock-on), иначе — по движению

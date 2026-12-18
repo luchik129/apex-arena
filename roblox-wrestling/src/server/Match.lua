@@ -364,6 +364,7 @@ function Match:Publish(force)
 	for _, w in pairs(self.slots) do
 		if w and w.model then
 			w.model:SetAttribute("Stamina", math.floor(w.stamina + 0.5))
+			w.model:SetAttribute("Exhausted", w.exhausted == true)
 		end
 	end
 end
@@ -451,14 +452,17 @@ end
 function Match:Spend(w, name, defensive)
 	local S = Config.Stamina
 	local base = S.Cost[name] or 5
-	local cost = base * (1 + S.SpamCostMult * w.spam)
+	local cost = base * (1 + S.SpamCostMult * math.min(w.spam, S.SpamCap))
 	if w.stamina < cost and not defensive then
 		self:Gassed(w)
 		return false
 	end
 	w.stamina = math.max(0, w.stamina - cost)
 	w.spam = w.spam + 1
-	w.lastSpend = now()
+	-- мелочь (рука, финт, отбив) не останавливает восстановление — только настоящие приёмы
+	if base >= S.SmallCost then
+		w.lastSpend = now()
+	end
 	return true
 end
 
@@ -497,6 +501,16 @@ function Match:HandleInput(w, kind, a, b)
 		return
 	elseif kind == "Choose" then
 		return self:Choose(w, a)
+	elseif kind == "Push" then
+		-- направление WASD/стика: a — вперёд(+)/назад(−), b — вбок (0..1)
+		if type(a) == "number" and type(b) == "number" and a == a and b == b then
+			local t = now()
+			w.push = { f = math.clamp(a, -1, 1), s = math.clamp(math.abs(b), 0, 1), t = t }
+			if w.push.s >= Config.Push.HoldAt then
+				w.lastSide = t
+			end
+		end
+		return
 	elseif kind == "Tut" then
 		if a == "skip" then
 			self:TutStop(false)
@@ -597,7 +611,29 @@ end
 
 -- Какое удержание сейчас активно у борца (по зажатым слотам и текущей позиции)
 local HOLD_ORDER = { "D", "A", "H" }
+-- Насколько борец давит WASD в «правильную» сторону для своей роли: −1 (обратно) .. 1
+function Match:PushAlign(w, role)
+	local p = w.push
+	local P = Config.Push
+	if not p or now() - p.t > P.Stale then
+		return 0
+	end
+	local pref = P[self.state] and P[self.state][role]
+	if pref == "F" then
+		return p.f
+	elseif pref == "B" then
+		return -p.f
+	elseif pref == "S" then
+		return p.s
+	end
+	return 0
+end
+
 function Match:CurrentHold(w)
+	-- выдохся до нуля: давить нечем, пока не отдышишься (иначе «залипание» на пустом баке)
+	if w.exhausted then
+		return nil
+	end
 	if self.state == "Neutral" then
 		if w.defense and w.held[w.defense.slot] then
 			return w.defense.name == "Sprawl" and "SprawlHold" or "BlockHold"
@@ -620,6 +656,14 @@ function Match:CurrentHold(w)
 			if e and e.hold then
 				return e.hold
 			end
+		end
+	end
+	-- WASD в нужную сторону — то же удержание, что и Пробел
+	local role = self:RoleOf(w)
+	if role and self:PushAlign(w, role) >= Config.Push.HoldAt then
+		local e = self:SlotEntry(w, "D")
+		if e and e.hold then
+			return e.hold
 		end
 	end
 	return nil
@@ -824,6 +868,8 @@ function Match:NewMatch()
 	for _, w in pairs(self.slots) do
 		if w then
 			w.stamina = Config.Stamina.Max
+			w.exhausted = false
+			w.push = nil
 			w.stalls = 0
 			w.spam = 0
 			w.stats = { TD = 0, E = 0, R = 0, NF = 0 }
@@ -1082,6 +1128,12 @@ function Match:UpdateStamina(dt, t)
 	for _, w in pairs(self.slots) do
 		if w then
 			w.spam = math.max(0, w.spam - S.SpamDecay * dt)
+			if not w.exhausted and w.stamina <= 1 then
+				w.exhausted = true
+				self:Gassed(w)
+			elseif w.exhausted and w.stamina >= S.Recover then
+				w.exhausted = false
+			end
 			local hold = self:CurrentHold(w)
 			self:SetHoldAttr(w, hold)
 			if hold then
@@ -1092,13 +1144,17 @@ function Match:UpdateStamina(dt, t)
 				if opp and S.Pressure[hold] then
 					opp.stamina = math.max(0, opp.stamina - S.Pressure[hold] * dt)
 				end
-			elseif t - w.lastSpend > S.RegenDelay then
+			elseif w.exhausted or t - w.lastSpend > S.RegenDelay then
 				local busy = (self.state == "Neutral") and (w.shot or t < w.busyUntil)
 				if not busy then
 					local rate = (self.state == "Neutral" or self.state == "Stopped" or self.state == "Choice" or self.state == "Over") and S.Regen or S.RegenMat
-					-- снизу в партере, когда тебя «катают», силы не восстанавливаются
-					if self.state == "Mat" and self.st.d == w and self.st.o and self:CurrentHold(self.st.o) then
-						rate = 0
+					-- снизу в партере, когда тебя «катают», силы восстанавливаются медленно
+					if not w.exhausted and self.state == "Mat" and self.st.d == w and self.st.o and self:CurrentHold(self.st.o) then
+						rate = S.RegenRidden
+					end
+					-- второе дыхание: из «ямы» выбираешься быстрее
+					if w.stamina < S.SecondWind.Below then
+						rate = rate * S.SecondWind.Mult
 					end
 					w.stamina = math.min(S.Max, w.stamina + rate * dt)
 				end

@@ -14,6 +14,8 @@
   client  — клиент 60 с: позы через Motor6D совпадают с решателем, судья, камера, HUD;
             плюс прогон со своими анимациями в слотах
   menu    — меню лобби: все события и нажатие каждой кнопки, свет локаций
+  push    — WASD: удержание направлением, ширина зоны, причины, проход «с угла»
+  stamina — «жмёт всё подряд» 40 с: когда выдыхается и как быстро восстанавливается
 Не заменяет проверку в Studio: физика, рендер и сеть здесь упрощены.
 """
 import glob
@@ -56,7 +58,7 @@ def syntax():
 
 
 def main():
-    suites = sys.argv[1:] or ["syntax", "server", "tut", "mp", "client", "menu"]
+    suites = sys.argv[1:] or ["syntax", "server", "tut", "mp", "client", "menu", "push", "stamina"]
     errors = 0
     for s in suites:
         print(f"== {s}")
@@ -78,6 +80,12 @@ def main():
             g = runtime([], "simclient", SEED=3, SIM_SECONDS=60, SLOTTEST=1)
             errors += int(g.ERRORS or 0)
             g = runtime([], "simclient_tut")
+        elif s == "push":
+            g = runtime([], "simpush", SEED=3)
+            errors += int(g.ERRORS or 0)
+        elif s == "stamina":
+            for seed in (4, 5, 6):
+                runtime([], "simstamina", SEED=seed)
         elif s == "menu":
             g = runtime(["mock_mp"], "simmenu")
             errors += int(g.ERRORS or 0)

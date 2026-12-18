@@ -86,3 +86,9 @@ function solveJoints(root)
   end
   for _, j in ipairs(joints) do place(j._p.Part1) end
 end
+NumberSequenceKeypoint = { new = function(t, v) return { Time = t, Value = v } end }
+NumberSequence = { new = function(k) return { Keypoints = k } end }
+do
+  local L = game:GetService("Lighting")
+  local f = Instance.new("ColorCorrectionEffect"); f.Name = "Fatigue"; f.Enabled = false; f.Parent = L
+end
