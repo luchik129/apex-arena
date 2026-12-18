@@ -32,7 +32,7 @@ local Referee = require(script.Parent:WaitForChild("Referee"))
 
 local V = Vector3.new
 local STANCE = Pose.Stance()
-local HEAD_PARTS = { "Head", "EarL", "EarR", "Strap", "ChinStrap", "EyeL", "EyeR", "Hair" }
+local HEAD_PARTS = { "Head", "Jaw", "Nose", "EarL", "EarR", "Strap", "ChinStrap", "EyeL", "EyeR" }
 local POSITIONAL = { Leg = true, Front = true, Mat = true, Exposure = true, Over = true }
 
 local Visuals = {}
@@ -123,10 +123,13 @@ local function palette(model)
 		Singlet = (not onMat) and C.Warmup or (corner == "A" and C.SingletA or C.SingletB),
 		Trim = (not onMat) and C.WarmupTrim or (corner == "A" and C.TrimA or C.TrimB),
 		Anklet = (not onMat) and C.Warmup or (corner == "A" and C.AnkleA or C.AnkleB),
+		-- руки, ноги и ворот: на ковре — кожа, вне ковра — разминочный костюм
+		Sleeve = onMat and skin or C.Warmup,
+		Pant = onMat and skin or C.Warmup,
+		Collar = onMat and skin or C.Warmup,
 		Shoe = C.Shoe,
 		Headgear = C.Headgear,
 		Eye = Color3.fromRGB(20, 20, 20),
-		Hair = Color3.fromRGB(45, 32, 22),
 	}
 end
 
@@ -168,6 +171,7 @@ function Visuals:Add(model)
 		lastPos = root.Position,
 		visPos = root.Position,
 		phase = math.random() * 10,
+		lodSeed = math.random(0, 7),
 		isLocal = (model == self.player.Character),
 		controlled = false,
 		m = 0.5,
@@ -490,26 +494,144 @@ local function AT(part, x, y, z, fb)
 end
 
 -- Процедурная базовая поза в стойке
--- поза вне ковра: стоит прямо, руки свободно, при ходьбе машет руками
-local function lobbyPose(e, rootCF, now)
-	local b = Pose.Copy(Stances.P.Raised)
-	local lv = rootCF:VectorToObjectSpace(e.vel)
-	local fwd = -lv.Z
+-- Вне ковра (лобби, трибуны): живая походка. Фаза шага идёт от скорости, ступни ставятся
+-- так, что на опоре они почти не скользят; ходьба плавно переходит в бег (короче опора,
+-- выше колено, согнутые руки). Таз качается и поворачивается за ногой, плечи — навстречу,
+-- корпус кренится в поворот, голова смотрит туда, куда поворачиваешь. В воздухе — группировка.
+local LOBBY_FOOT_L = V(-0.34, 0.3, 0)
+local LOBBY_FOOT_R = V(0.34, 0.3, 0)
+local TAU = math.pi * 2
+
+local function lerp(a, b, t)
+	return a + (b - a) * t
+end
+
+local function gaitUpdate(e, dt, now)
+	local g = e.gait
+	if not g then
+		g = { ph = 0, amp = 0, run = 0, air = 0, A = 0, d = 0.6 }
+		e.gait = g
+	end
 	local speed = e.vel.Magnitude
-	local k = math.clamp(speed / 16, 0, 1)
-	local sw = math.sin(now * (5 + speed * 0.35) + e.phase)
-	b.hip = b.hip + V(0, -k * 0.06 + math.abs(sw) * k * 0.05, 0)
-	b.hipRot = b.hipRot + V(math.clamp(fwd, -16, 16) * 0.5, 0, 0)
-	b.chest = b.chest + V(k * 4 + math.sin(now * 1.6 + e.phase) * 0.8, sw * k * 6, 0)
-	b.handL = b.handL + V(0, 0.05 * k, sw * 0.55 * k)
-	b.handR = b.handR + V(0, 0.05 * k, -sw * 0.55 * k)
+	local r = math.clamp((speed - 5) / 7, 0, 1) -- 0 — шаг, 1 — бег
+	g.run = lerp(g.run, r, 1 - math.exp(-6 * dt))
+	g.amp = lerp(g.amp, math.clamp(speed / 4, 0, 1), 1 - math.exp(-10 * dt))
+	local inAir = math.abs(e.vy or 0) > 3
+	g.air = lerp(g.air, inAir and 1 or 0, 1 - math.exp(-(inAir and 14 or 9) * dt))
+	-- доля опоры в цикле: шаг — больше половины, бег — меньше (есть фаза полёта)
+	g.d = lerp(0.6, 0.36, g.run)
+	-- полуразмах ступни ограничен длиной ноги; опора проходит 2A за d*T — со скоростью тела,
+	-- поэтому чем быстрее, тем чаще шаги (период T короче), пока не упрёмся в предел частоты
+	local Amax = lerp(1.0, 1.12, g.run)
+	local T = math.clamp(2 * Amax / math.max(speed * g.d, 1e-3), lerp(0.56, 0.46, g.run), 1.1)
+	g.A = math.min(speed * g.d * T / 2, Amax)
+	if speed > 0.3 then
+		g.ph = (g.ph + dt / T) % 1
+	end
+	-- носок/пятка: удар пяткой → перекат → толчок носком → носок вверх в переносе
+	local function footPitch(p)
+		if p < g.d then
+			local s = p / g.d
+			return lerp(-10, 22 * (0.5 + g.run * 0.5), s * s) * g.amp
+		end
+		local q = (p - g.d) / (1 - g.d)
+		return lerp(30, -10, q) * g.amp
+	end
+	g.pitchL = footPitch(g.ph)
+	g.pitchR = footPitch((g.ph + 0.5) % 1)
+	return g
+end
+
+local function lobbyPose(e, rootCF, now, dt)
+	local g = gaitUpdate(e, dt, now)
+	local b = Pose.Copy(Stances.P.Raised)
+	local amp, run, ph = g.amp, g.run, g.ph
+	local c = math.cos(ph * TAU)
+	local speed = e.vel.Magnitude
+	local turn = e.turnRate or 0
+	-- таз: высота (слегка согнутые колени), подпрыгивание дважды за цикл, сдвиг над опорной ногой
+	local h = lerp(lerp(3.0, 2.9, amp), 2.78, run)
+	local bob = -(0.04 + 0.08 * run) * amp * math.cos(2 * TAU * (ph - g.d / 2))
+	local sway = -0.07 * amp * (1 - run) * math.cos(TAU * (ph - g.d / 2))
+	local idle = 1 - amp
+	sway = sway + idle * 0.05 * math.sin(now * 0.5 + e.phase) -- переносит вес, когда стоит
+	b.hip = V(sway, h + bob - g.air * 0.15, 0)
+	local lean = math.clamp(-turn * math.min(speed, 16) * 0.9, -14, 14)
+	b.hipRot = V(3 + 5 * run, -7 * amp * c, lean)
+	b.chest = V(2 + 7 * run + math.sin(now * 1.6 + e.phase) * 0.8 * idle, 12 * amp * c, lean * 0.3)
+	-- голова: держит горизонт, смотрит в поворот; стоя — иногда оглядывается
+	local look = math.clamp(math.deg(turn) * 0.12, -25, 25)
+	local glance = idle * 14 * math.sin(now * 0.23 + e.phase * 3) * math.max(0, math.sin(now * 0.11 + e.phase))
+	b.head = V(-(3 + 7 * run) * 0.6, look + glance, -lean * 0.4)
+	b.look = 0
+	-- руки: навстречу ногам; в беге согнуты в локтях и ближе к телу
+	local S = (0.45 + 0.2 * run) * amp
+	local hx = lerp(1.08, 0.86, run)
+	local hy = lerp(2.55 + 0.04 * idle * math.sin(now * 1.6 + e.phase), 3.35, run)
+	local hf = lerp(0.1, 0.25, run)
+	b.handL = V(-hx, hy + 0.12 * run * math.max(0, -c), hf - S * c)
+	b.handR = V(hx, hy + 0.12 * run * math.max(0, c), hf + S * c)
+	b.elbowL = V(lerp(-1, -0.3, run), -0.3, -1)
+	b.elbowR = V(lerp(1, 0.3, run), -0.3, -1)
+	b.kneeL = V(-0.1, 0, 1)
+	b.kneeR = V(0.1, 0, 1)
+	b.footLRot = V(g.pitchL, 0, 0)
+	b.footRRot = V(g.pitchR, 0, 0)
+	-- в воздухе: руки в стороны и вверх, корпус чуть вперёд
+	if g.air > 0.01 then
+		local a = g.air
+		b.handL = b.handL:Lerp(V(-1.35, 3.6, 0.3), a)
+		b.handR = b.handR:Lerp(V(1.35, 3.6, 0.3), a)
+		b.chest = b.chest + V(6 * a, 0, 0)
+		b.footLRot = b.footLRot:Lerp(V(25, 0, 0), a)
+		b.footRRot = b.footRRot:Lerp(V(25, 0, 0), a)
+	end
 	return b
 end
 
-function Visuals:BuildBase(e, rootCF, oppE, now)
+-- Ступни вне ковра: в движении — по циклу походки, стоя — переступания (разворот на месте)
+function Visuals:WalkFeet(e, rootCF, now, dt)
+	local g = e.gait
+	if not g or (e.vel.Magnitude < 0.6 and g.air < 0.05) then
+		return self:StepFeetGeneric(e, rootCF, now, dt, LOBBY_FOOT_L, LOBBY_FOOT_R)
+	end
+	local out = {}
+	local ground = rootCF.Position.Y
+	for _, s in ipairs({ { "L", -1, 0 }, { "R", 1, 0.5 } }) do
+		local side, sx, off = s[1], s[2], s[3]
+		local p = (g.ph + off) % 1
+		local f, y
+		if p < g.d then
+			f = g.A * (1 - 2 * p / g.d)
+			y = 0
+		else
+			local q = (p - g.d) / (1 - g.d)
+			f = -g.A + 2 * g.A * (q * q * (3 - 2 * q))
+			y = math.sin(q * math.pi) * (0.22 + 0.45 * g.run) * math.min(1, g.amp + 0.3)
+		end
+		local x = sx * (0.34 - 0.06 * g.run)
+		-- группировка в прыжке: колени к груди
+		f = lerp(f, 0.25, g.air)
+		y = lerp(y, 0.85, g.air)
+		local pos = rootCF * V(x, 0.3 + y, -f)
+		out[side] = pos
+		local ft = e.feet[side]
+		ft.pos = V(pos.X, ground + 0.3, pos.Z)
+		ft.stepping = false
+		-- звук шага в момент постановки ступни (только свой персонаж)
+		local planted = p < g.d and g.air < 0.3
+		if planted and not ft.planted and e.isLocal and e.vel.Magnitude > 2 then
+			self:Play("Step", 0.9 + math.random() * 0.3 + g.run * 0.1)
+		end
+		ft.planted = planted
+	end
+	return out
+end
+
+function Visuals:BuildBase(e, rootCF, oppE, now, dt)
 	local model = e.model
 	if model:GetAttribute("Wrestler") ~= true then
-		return lobbyPose(e, rootCF, now), false
+		return lobbyPose(e, rootCF, now, dt or 1 / 60), false
 	end
 	local hold = model:GetAttribute("Hold") or ""
 	if hold == "SprawlHold" then
@@ -686,13 +808,19 @@ function Visuals:Update(dt)
 		end
 	end
 	local myChar = self.player.Character
+	local LB = Config.Lobby
+	local cam = workspace.CurrentCamera
+	local camPos = cam and cam.CFrame.Position or Vector3.zero
+	self.frame = (self.frame or 0) + 1
 	-- 1) корни, скорость, позиция
+	local posed = {}
 	for _, e in ipairs(entries) do
 		e.isLocal = (e.model == myChar)
 		local rp = e.root.Position
-		local inst = (rp - e.lastPos) / math.max(dt, 1 / 240)
+		local inst3 = (rp - e.lastPos) / math.max(dt, 1 / 240)
 		e.lastPos = rp
-		inst = V(inst.X, 0, inst.Z)
+		local inst = V(inst3.X, 0, inst3.Z)
+		e.vy = (e.vy or 0) + (math.clamp(inst3.Y, -60, 60) - (e.vy or 0)) * (1 - math.exp(-18 * dt))
 		if inst.Magnitude > 40 then
 			inst = Vector3.zero
 			e.visPos = rp
@@ -706,7 +834,37 @@ function Visuals:Update(dt)
 				e.visPos = rp
 			end
 		end
-		e.physRoot = groundCF(e.visPos - V(0, G, 0), e.root.CFrame.LookVector)
+		-- вне ковра корень Roblox разворачивается рывком — тело доворачиваем плавно и знаем скорость поворота
+		local look = e.root.CFrame.LookVector
+		e.onMat = e.model:GetAttribute("Wrestler") == true
+		if not e.onMat then
+			local target = math.atan2(-look.X, -look.Z)
+			local yaw = e.visYaw or target
+			local diff = (target - yaw + math.pi) % TAU - math.pi
+			local stepYaw = diff * (1 - math.exp(-LB.TurnSmooth * dt))
+			e.visYaw = yaw + stepYaw
+			e.turnRate = (e.turnRate or 0) + (stepYaw / math.max(dt, 1 / 240) - (e.turnRate or 0)) * (1 - math.exp(-8 * dt))
+			look = V(-math.sin(e.visYaw), 0, -math.cos(e.visYaw))
+		else
+			e.visYaw, e.turnRate = nil, 0
+		end
+		e.physRoot = groundCF(e.visPos - V(0, G, 0), look)
+		-- оптимизация: дальние тела вне ковра считаем реже, совсем дальние — не трогаем
+		e.skip = false
+		e.dtAcc = (e.dtAcc or 0) + dt
+		if not e.onMat and not e.isLocal then
+			local dist = (rp - camPos).Magnitude
+			if dist > LB.LodCull then
+				e.skip = true
+			elseif dist > LB.LodFar and (self.frame + (e.lodSeed or 0)) % LB.LodRate ~= 0 then
+				e.skip = true
+			end
+		end
+		if not e.skip then
+			e.stepDt = math.min(e.dtAcc, 0.25)
+			e.dtAcc = 0
+			table.insert(posed, e)
+		end
 		e.oppModel = self:Opponent(e.model)
 		local id = e.model:GetAttribute("MatchId")
 		local f = self:Folder(id)
@@ -742,12 +900,13 @@ function Visuals:Update(dt)
 		end
 		-- руки больше не подсвечиваются: хват видно по позе, а хваты подписаны в интерфейсе
 	end
+	entries = posed
 	for _, e in ipairs(entries) do
 		local oppE = e.oppModel and self.ws[e.oppModel] or nil
 		e.oppE = oppE
 		local holdPose = false
 		if not e.info then
-			e.base, holdPose = self:BuildBase(e, e.physRoot, oppE, now)
+			e.base, holdPose = self:BuildBase(e, e.physRoot, oppE, now, e.stepDt)
 			-- в удерживаемом спроуле клип спроула не нужен — поза держится сама
 			local tr = e.anim.track
 			if holdPose and tr and (tr.name == "Sprawl" or tr.name == "Downblock") and e.anim:TrackTime(now) > 0.12 then
@@ -777,8 +936,10 @@ function Visuals:Update(dt)
 				end
 				e.feetWorld = out
 			end
+		elseif e.onMat then
+			e.feetWorld = self:StepFeet(e, e.physRoot, now, e.stepDt)
 		else
-			e.feetWorld = self:StepFeet(e, e.physRoot, now, dt)
+			e.feetWorld = self:WalkFeet(e, e.physRoot, now, e.stepDt)
 		end
 	end
 	-- 2) поза: два прохода, чтобы руки точно цеплялись за соперника в этом же кадре

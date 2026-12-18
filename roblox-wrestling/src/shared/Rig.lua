@@ -1,16 +1,15 @@
 --!nonstrict
--- Блочный риг борца.
--- Тело — это набор простых блоков (никаких R6/R15). Каждый кадр мы считаем положение
--- всех блоков сами: таз и корпус — прямой кинематикой, руки и ноги — двухзвенной IK
--- (обратной кинематикой) к целевым точкам. Поэтому ступни стоят на ковре, а руки
--- хватают ровно то место соперника, куда указывает анимация (под колено, за шею и т.д.).
+-- Решатель поз борца (пропорции скелета + IK).
+-- Каждый кадр считаем, где должна быть каждая часть скелета: таз и корпус — прямой кинематикой,
+-- руки и ноги — двухзвенной IK (обратной кинематикой) к целевым точкам. Поэтому ступни стоят
+-- на ковре, а руки хватают ровно то место соперника, куда указывает анимация (под колено, за шею).
+-- Результат переводит в Motor6D.Transform R15-рига модуль Body.
 --
 -- Координаты поз: (x, y, f) — x вправо, y вверх, f ВПЕРЁД (в Roblox «вперёд» = -Z,
 -- поэтому при расчёте f переворачиваем).
 --
--- Чтобы потом поставить своего персонажа: достаточно сделать модель с частями тех же
--- имён (Pelvis, Torso, Head, UpperArmL ...). Rig.Build можно заменить клонированием
--- своей модели — расчёт поз от вида не зависит.
+-- Свою модель можно поставить вместо рига, сохранив имена частей и суставов R15
+-- (см. DESIGN.md → «Персонажи») — расчёт поз от внешнего вида не зависит.
 
 local Rig = {}
 
@@ -19,10 +18,10 @@ local rad = math.rad
 Rig.Dims = {
 	Pelvis = Vector3.new(1.5, 0.75, 0.9),
 	Torso = Vector3.new(1.75, 1.6, 1.0),
-	Head = Vector3.new(1.05, 1.15, 1.1),
+	Head = Vector3.new(1.12, 1.12, 1.12), -- шар
 	UpperArm = Vector3.new(0.52, 1.1, 0.52),
 	LowerArm = Vector3.new(0.46, 1.0, 0.46),
-	Hand = Vector3.new(0.48, 0.44, 0.5),
+	Hand = Vector3.new(0.46, 0.46, 0.46), -- шар (кулак)
 	UpperLeg = Vector3.new(0.66, 1.35, 0.66),
 	LowerLeg = Vector3.new(0.56, 1.3, 0.56),
 	Foot = Vector3.new(0.58, 0.3, 1.02),
@@ -100,7 +99,7 @@ local function solve2(a, target, l1, l2, pole)
 end
 Rig.Solve2 = solve2
 
--- Список основных частей (порядок важен для BulkMoveTo)
+-- Список основных частей скелета
 Rig.MainParts = {
 	"Pelvis", "Torso", "Head",
 	"UpperArmL", "LowerArmL", "HandL",
@@ -109,25 +108,61 @@ Rig.MainParts = {
 	"UpperLegR", "LowerLegR", "FootR",
 }
 
--- Декоративные детали: {имя, родитель, размер, смещение от родителя, цветовой слот}
+-- Внешний вид поверх скелета (запекается в риг tools/bake/riggen.lua, приварен Weld к своей части).
+-- Руки и ноги рига (UpperArm, LowerLeg ...) невидимы — видны скруглённые «мышцы» из цилиндров
+-- и шары в суставах, поэтому на сгибах нет щелей и углов. Голова — шар с челюстью, кисти — шары.
+-- { имя, родитель, размер, смещение от родителя, цветовой слот, форма ("Ball" | "Cyl" | "CylY" | nil = блок), тень }
+-- CylY — цилиндр вдоль оси кости (Y): размер задаётся как (длина, диаметр, диаметр).
+-- Слоты Sleeve/Pant/Collar: на ковре — кожа, вне ковра — разминочный костюм.
+local CF, Vn = CFrame.new, Vector3.new
+local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- ось цилиндра X -> Y
 Rig.Details = {
-	{ "EarL", "Head", Vector3.new(0.16, 0.62, 0.62), CFrame.new(-0.58, -0.02, 0.02), "Headgear" },
-	{ "EarR", "Head", Vector3.new(0.16, 0.62, 0.62), CFrame.new(0.58, -0.02, 0.02), "Headgear" },
-	{ "Strap", "Head", Vector3.new(1.12, 0.14, 0.2), CFrame.new(0, 0.6, 0.05), "Headgear" },
-	{ "ChinStrap", "Head", Vector3.new(0.9, 0.12, 0.14), CFrame.new(0, -0.5, -0.44), "Headgear" },
-	{ "EyeL", "Head", Vector3.new(0.14, 0.16, 0.05), CFrame.new(-0.22, 0.08, -0.555), "Eye" },
-	{ "EyeR", "Head", Vector3.new(0.14, 0.16, 0.05), CFrame.new(0.22, 0.08, -0.555), "Eye" },
-	{ "Hair", "Head", Vector3.new(1.08, 0.22, 1.12), CFrame.new(0, 0.5, 0.02), "Hair" },
-	{ "Chest", "Torso", Vector3.new(1.79, 0.55, 1.04), CFrame.new(0, 0.55, 0), "Skin" },
-	{ "StrapL", "Torso", Vector3.new(0.32, 0.6, 1.06), CFrame.new(-0.55, 0.52, 0), "Singlet" },
-	{ "StrapR", "Torso", Vector3.new(0.32, 0.6, 1.06), CFrame.new(0.55, 0.52, 0), "Singlet" },
-	{ "Stripe", "Torso", Vector3.new(1.8, 0.14, 1.05), CFrame.new(0, -0.1, 0), "Trim" },
-	{ "ShortL", "UpperLegL", Vector3.new(0.7, 0.55, 0.7), CFrame.new(0, 0.42, 0), "Singlet" },
-	{ "ShortR", "UpperLegR", Vector3.new(0.7, 0.55, 0.7), CFrame.new(0, 0.42, 0), "Singlet" },
-	{ "ShoeTopL", "LowerLegL", Vector3.new(0.6, 0.42, 0.6), CFrame.new(0, -0.45, 0), "Shoe" },
-	{ "ShoeTopR", "LowerLegR", Vector3.new(0.6, 0.42, 0.6), CFrame.new(0, -0.45, 0), "Shoe" },
-	{ "Anklet", "LowerLegR", Vector3.new(0.64, 0.16, 0.64), CFrame.new(0, -0.18, 0), "Anklet" },
+	-- голова и шлем-наушники
+	{ "Jaw", "Head", Vn(0.62, 0.86, 0.86), CF(0, -0.22, -0.06) * UPRIGHT, "Skin", "CylY", true },
+	{ "Nose", "Head", Vn(0.14, 0.24, 0.14), CF(0, -0.06, -0.55), "Skin", nil, false },
+	{ "EyeL", "Head", Vn(0.13, 0.13, 0.13), CF(-0.19, 0.06, -0.5), "Eye", "Ball", false },
+	{ "EyeR", "Head", Vn(0.13, 0.13, 0.13), CF(0.19, 0.06, -0.5), "Eye", "Ball", false },
+	{ "EarL", "Head", Vn(0.2, 0.64, 0.64), CF(-0.56, -0.04, 0.02), "Headgear", "Cyl", true },
+	{ "EarR", "Head", Vn(0.2, 0.64, 0.64), CF(0.56, -0.04, 0.02), "Headgear", "Cyl", true },
+	-- ремень шлема: диск поперёк головы, снаружи виден только обод (через макушку к ушам)
+	{ "Strap", "Head", Vn(0.2, 1.18, 1.18), CF(0, 0, 0.04) * CFrame.Angles(0, math.rad(90), 0), "Headgear", "Cyl", false },
+	{ "ChinStrap", "Head", Vn(0.5, 0.16, 0.2), CF(0, -0.55, -0.38), "Headgear", nil, false },
+	-- шея и корпус
+	{ "Neck", "Torso", Vn(0.5, 0.6, 0.6), CF(0, 0.95, 0.02) * UPRIGHT, "Skin", "CylY", true },
+	{ "Chest", "Torso", Vn(1.79, 0.55, 1.04), CF(0, 0.55, 0), "Collar", nil, true },
+	{ "StrapL", "Torso", Vn(0.32, 0.6, 1.06), CF(-0.52, 0.52, 0), "Singlet", nil, false },
+	{ "StrapR", "Torso", Vn(0.32, 0.6, 1.06), CF(0.52, 0.52, 0), "Singlet", nil, false },
+	{ "Stripe", "Torso", Vn(1.8, 0.14, 1.05), CF(0, -0.1, 0), "Trim", nil, false },
+	-- руки
+	{ "DeltL", "UpperArmL", Vn(0.7, 0.7, 0.7), CF(0, 0.5, 0), "Sleeve", "Ball", true },
+	{ "DeltR", "UpperArmR", Vn(0.7, 0.7, 0.7), CF(0, 0.5, 0), "Sleeve", "Ball", true },
+	{ "BicepL", "UpperArmL", Vn(1.1, 0.54, 0.54), UPRIGHT, "Sleeve", "CylY", true },
+	{ "BicepR", "UpperArmR", Vn(1.1, 0.54, 0.54), UPRIGHT, "Sleeve", "CylY", true },
+	{ "ElbowL", "LowerArmL", Vn(0.46, 0.46, 0.46), CF(0, 0.5, 0), "Sleeve", "Ball", false },
+	{ "ElbowR", "LowerArmR", Vn(0.46, 0.46, 0.46), CF(0, 0.5, 0), "Sleeve", "Ball", false },
+	{ "ForearmL", "LowerArmL", Vn(1.0, 0.44, 0.44), UPRIGHT, "Sleeve", "CylY", true },
+	{ "ForearmR", "LowerArmR", Vn(1.0, 0.44, 0.44), UPRIGHT, "Sleeve", "CylY", true },
+	-- ноги: шорты синглета, бедро, колено, голень, борцовка выше щиколотки
+	{ "ShortL", "UpperLegL", Vn(0.6, 0.76, 0.76), CF(0, 0.4, 0) * UPRIGHT, "Singlet", "CylY", true },
+	{ "ShortR", "UpperLegR", Vn(0.6, 0.76, 0.76), CF(0, 0.4, 0) * UPRIGHT, "Singlet", "CylY", true },
+	{ "ThighL", "UpperLegL", Vn(1.35, 0.7, 0.7), UPRIGHT, "Pant", "CylY", true },
+	{ "ThighR", "UpperLegR", Vn(1.35, 0.7, 0.7), UPRIGHT, "Pant", "CylY", true },
+	{ "KneeL", "LowerLegL", Vn(0.58, 0.58, 0.58), CF(0, 0.65, 0), "Pant", "Ball", true },
+	{ "KneeR", "LowerLegR", Vn(0.58, 0.58, 0.58), CF(0, 0.65, 0), "Pant", "Ball", true },
+	{ "ShinL", "LowerLegL", Vn(1.3, 0.54, 0.54), UPRIGHT, "Pant", "CylY", true },
+	{ "ShinR", "LowerLegR", Vn(1.3, 0.54, 0.54), UPRIGHT, "Pant", "CylY", true },
+	{ "ShoeTopL", "LowerLegL", Vn(0.5, 0.6, 0.6), CF(0, -0.42, 0) * UPRIGHT, "Shoe", "CylY", true },
+	{ "ShoeTopR", "LowerLegR", Vn(0.5, 0.6, 0.6), CF(0, -0.42, 0) * UPRIGHT, "Shoe", "CylY", true },
+	{ "Anklet", "LowerLegR", Vn(0.16, 0.64, 0.64), CF(0, -0.12, 0) * UPRIGHT, "Anklet", "CylY", false },
 }
+
+-- Части скелета, которые не рисуются (их заменяют детали выше)
+Rig.Hidden = {
+	UpperArmL = true, UpperArmR = true, LowerArmL = true, LowerArmR = true,
+	UpperLegL = true, UpperLegR = true, LowerLegL = true, LowerLegR = true,
+}
+-- Скруглённые части скелета
+Rig.Shape = { Head = "Ball", HandL = "Ball", HandR = "Ball" }
 
 local SIZE_OF = {
 	Pelvis = "Pelvis", Torso = "Torso", Head = "Head",
@@ -139,50 +174,6 @@ local SIZE_OF = {
 	FootL = "Foot", FootR = "Foot",
 }
 Rig.SizeOf = SIZE_OF
-
-local COLOR_SLOT = {
-	Pelvis = "Singlet", Torso = "Singlet", Head = "Skin",
-	UpperArmL = "Skin", UpperArmR = "Skin", LowerArmL = "Skin", LowerArmR = "Skin",
-	HandL = "Skin", HandR = "Skin",
-	UpperLegL = "Skin", UpperLegR = "Skin", LowerLegL = "Skin", LowerLegR = "Skin",
-	FootL = "Shoe", FootR = "Shoe",
-}
-
--- Создать видимую модель (только на клиенте). palette: {Skin, Singlet, Trim, Shoe, Headgear, Anklet, Eye, Hair}
-function Rig.Build(name, palette)
-	local model = Instance.new("Model")
-	model.Name = name
-	local parts = {}
-	local list = {}
-	local function mk(pname, size, slot)
-		local p = Instance.new("Part")
-		p.Name = pname
-		p.Size = size
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.Material = Enum.Material.SmoothPlastic
-		p.TopSurface = Enum.SurfaceType.Smooth
-		p.BottomSurface = Enum.SurfaceType.Smooth
-		p.Color = palette[slot] or Color3.new(1, 0, 1)
-		p.Parent = model
-		parts[pname] = p
-		table.insert(list, p)
-		return p
-	end
-	for _, n in ipairs(Rig.MainParts) do
-		mk(n, Rig.Dims[SIZE_OF[n]], COLOR_SLOT[n])
-	end
-	for _, d in ipairs(Rig.Details) do
-		local p = mk(d[1], d[3], d[5])
-		if d[5] == "Eye" then
-			p.Material = Enum.Material.SmoothPlastic
-		end
-	end
-	model.PrimaryPart = parts.Pelvis
-	return model, parts, list
-end
 
 local DEFAULT_KNEE_L = Vector3.new(-0.25, 0, 1)
 local DEFAULT_KNEE_R = Vector3.new(0.25, 0, 1)
@@ -256,9 +247,6 @@ function Rig.Solve(rootCF, pose, out, lookAt)
 	leg("L", -1, pose.footL, pose.kneeL or DEFAULT_KNEE_L, pose.footLRot)
 	leg("R", 1, pose.footR, pose.kneeR or DEFAULT_KNEE_R, pose.footRRot)
 
-	for _, d in ipairs(Rig.Details) do
-		out[d[1]] = out[d[2]] * d[4]
-	end
 	return out
 end
 

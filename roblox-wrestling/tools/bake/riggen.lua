@@ -44,7 +44,7 @@ return function(Shared, Config)
 		return w
 	end
 
-	-- palette: Skin, Singlet, Trim, Shoe, Headgear, Anklet, Eye, Hair; skip — детали, которых нет
+	-- palette: Skin, Singlet, Trim, Shoe, Headgear, Anklet, Eye, Sleeve, Pant, Collar; skip — детали, которых нет
 	local function build(name, palette, skip, extras)
 		local C = Config.Character
 		local rest = Body.RestLayout()
@@ -74,6 +74,14 @@ return function(Shared, Config)
 		for _, internal in ipairs(Rig.MainParts) do
 			local size = Rig.Dims[Rig.SizeOf[internal]]
 			local p = newPart(Body.R15[internal], size, rest[internal], palette[slotOf[internal] or "Skin"], model)
+			if Rig.Shape[internal] == "Ball" then
+				p.Shape = Enum.PartType.Ball
+			end
+			-- кость без вида: её рисуют «мышцы» из Rig.Details
+			if Rig.Hidden[internal] then
+				p.Transparency = 1
+				p.CastShadow = false
+			end
 			parts[internal] = p
 		end
 		-- суставы: Motor6D внутри дочерней части (как у R15)
@@ -91,6 +99,12 @@ return function(Shared, Config)
 			if not (skip and skip[d[1]]) then
 				local parent = parts[d[2]]
 				local p = newPart(d[1], d[3], rest[d[2]] * d[4], palette[d[5]] or palette.Skin, model)
+				if d[6] == "Ball" then
+					p.Shape = Enum.PartType.Ball
+				elseif d[6] == "Cyl" or d[6] == "CylY" then
+					p.Shape = Enum.PartType.Cylinder
+				end
+				p.CastShadow = d[7] == true -- мелочь без тени: дешевле рендер
 				p:SetAttribute("Slot", d[5])
 				weld("Weld", parent, p, d[4])
 			end
@@ -160,7 +174,8 @@ return function(Shared, Config)
 		local C = Config.Colors
 		local model, parts, hrp = build("Wrestler", {
 			Skin = C.Skin[1], Singlet = C.SingletA, Trim = C.TrimA, Shoe = C.Shoe, Headgear = C.Headgear,
-			Anklet = C.AnkleA, Eye = Color3.fromRGB(20, 20, 20), Hair = Color3.fromRGB(45, 32, 22),
+			Anklet = C.AnkleA, Eye = Color3.fromRGB(20, 20, 20),
+			Sleeve = C.Skin[1], Pant = C.Skin[1], Collar = C.Skin[1],
 		})
 		nameTag(parts.Head)
 		-- «вызвать на схватку» в лобби (у ботов сервер её удаляет, свою клиент прячет)
@@ -179,7 +194,7 @@ return function(Shared, Config)
 
 	function Gen.Referee()
 		local C = Config.Colors
-		local skip = { EarL = true, EarR = true, Strap = true, ChinStrap = true, Anklet = true }
+		local skip = { EarL = true, EarR = true, Strap = true, ChinStrap = true, Anklet = true, StrapL = true, StrapR = true }
 		local extras = {
 			{ "StripeF1", "Torso", V(0.16, 1.58, 1.02), CFrame.new(-0.55, 0, 0), C.RefStripe },
 			{ "StripeF2", "Torso", V(0.16, 1.58, 1.02), CFrame.new(0, 0, 0), C.RefStripe },
@@ -193,20 +208,23 @@ return function(Shared, Config)
 		}
 		local model, parts, hrp = build("Referee", {
 			Skin = C.Skin[2], Singlet = C.RefShirt, Trim = C.RefStripe, Shoe = C.Shoe, Headgear = C.Skin[2],
-			Anklet = C.RefPants, Eye = Color3.fromRGB(20, 20, 20), Hair = Color3.fromRGB(30, 30, 30),
+			Anklet = C.RefPants, Eye = Color3.fromRGB(20, 20, 20),
+			-- рубашка с коротким рукавом, длинные брюки
+			Sleeve = C.Skin[2], Pant = C.RefPants, Collar = C.RefShirt,
 		}, skip, extras)
-		for _, n in ipairs({ "UpperLegL", "UpperLegR", "LowerLegL", "LowerLegR" }) do
-			parts[n].Color = C.RefPants
-		end
-		for _, n in ipairs({ "UpperArmL", "UpperArmR" }) do
-			parts[n].Color = C.RefShirt
-		end
 		for _, c in ipairs(model:GetChildren()) do
 			if c.Name == "ShortL" or c.Name == "ShortR" then
 				c.Color = C.RefPants
-			elseif c.Name == "Chest" or c.Name == "StrapL" or c.Name == "StrapR" or c.Name == "Stripe" then
+			elseif c.Name == "DeltL" or c.Name == "DeltR" or c.Name == "Stripe" then
 				c.Color = C.RefShirt
 			end
+		end
+		-- рукава рубашки поверх плеча
+		for _, side in ipairs({ "L", "R" }) do
+			local arm = parts["UpperArm" .. side]
+			local sleeve = newPart("Sleeve" .. side, V(0.5, 0.62, 0.62), arm.CFrame * CFrame.new(0, 0.3, 0) * CFrame.Angles(0, 0, math.rad(90)), C.RefShirt, model)
+			sleeve.Shape = Enum.PartType.Cylinder
+			weld("Weld", arm, sleeve, CFrame.new(0, 0.3, 0) * CFrame.Angles(0, 0, math.rad(90)))
 		end
 		-- судья только визуальный (клиент): корень закреплён, суставы двигает Body
 		hrp.Anchored = true

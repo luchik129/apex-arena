@@ -3,8 +3,9 @@
 ## Направление
 Настоящая американская школьная борьба: спортзал, винил ковра, деревянные трибуны, маты на стенах,
 лампы под потолком. Спокойно и читаемо: матовые материалы, мягкий свет сверху, никаких
-светящихся поверхностей, кислотных цветов и пересвета. Персонажи — простые блоки (чистый
-силуэт важнее деталей), чтобы позы читались с телефона.
+светящихся поверхностей, кислотных цветов и пересвета. Персонажи — простые скруглённые формы
+(шар-голова с челюстью, цилиндры рук и ног, шары в суставах): чистый силуэт важнее деталей,
+чтобы позы читались с телефона.
 
 ## Цвета (`shared/Config.lua → Colors`)
 | Роль | Цвет |
@@ -55,6 +56,8 @@ District (1800), StateFinals (2400). Внутри каждой:
 <Локация>/Stands      BleachersSouth/North: Riser, Seat, Fans/Fan(Body, Head)
 <Локация>/Lights      HighBay(Housing, Diffuser+SpotLight) | LightPanel | Spotlight | HouseLight
 <Локация>/Decor       Banner, Flags, CenterHungBoard, Lockers, Benches, TrophyCase, FloorLogo
+Lobby/Decor/Extras    WallPads, Doors (EXIT, LOCKER ROOM), WarmUp (ковёр, манекены, маты, канат),
+                      Bleachers (ступени, можно залезть), WeighIn (весы), Banner (чемпионы), Guides
 <Локация>/Mats        Mat1..N: Base, Lines, Logo, ScoreTable
 <Локация>/Markers     SpectatorPoint (залы) | LobbySpawn (лобби)
 Lobby/Pads            Pad_ranked | Pad_bot | Pad_tutorial: Base, Ring, Inner, PadTouch, Sign, SubSign
@@ -83,10 +86,10 @@ R15-риг: `HumanoidRootPart` + 15 частей с именами R15 + дет�
 |---|---|---|---|
 | LowerTorso | 1.5 × 0.75 × 0.9 | Root | HumanoidRootPart |
 | UpperTorso | 1.75 × 1.6 × 1.0 | Waist | LowerTorso |
-| Head | 1.05 × 1.15 × 1.1 | Neck | UpperTorso |
+| Head | шар 1.12 | Neck | UpperTorso |
 | Left/RightUpperArm | 0.52 × 1.1 × 0.52 | Left/RightShoulder | UpperTorso |
 | Left/RightLowerArm | 0.46 × 1.0 × 0.46 | Left/RightElbow | UpperArm |
-| Left/RightHand | 0.48 × 0.44 × 0.5 | Left/RightWrist | LowerArm |
+| Left/RightHand | шар 0.46 (кулак) | Left/RightWrist | LowerArm |
 | Left/RightUpperLeg | 0.66 × 1.35 × 0.66 | Left/RightHip | LowerTorso |
 | Left/RightLowerLeg | 0.56 × 1.3 × 0.56 | Left/RightKnee | UpperLeg |
 | Left/RightFoot | 0.58 × 0.3 × 1.02 | Left/RightAnkle | LowerLeg |
@@ -94,10 +97,30 @@ R15-риг: `HumanoidRootPart` + 15 частей с именами R15 + дет�
 * Поза покоя — стоя, руки вниз; оси суставов совпадают с осями рига (как у R15), C0/C1 — точка сустава.
 * `HumanoidRootPart` 1.6 × 2 × 1.2, `HipHeight` 1.6 (центр корня на 2.6 над полом), `CanTouch = true`
   (нужен для площадок), `RootPriority = 127`.
-* Детали (наушники, лямки, шорты, обувь, лента) приварены `Weld` к своей части; атрибут `Slot`
-  говорит, каким цветом их красить (Singlet, Trim, Headgear, Anklet, Skin ...).
+* **Вид** (`shared/Rig.lua → Rig.Details`, запекает `tools/bake/riggen.lua`): кости рук и ног
+  (UpperArm, LowerArm, UpperLeg, LowerLeg) **невидимы** — поверх них приварены `Weld` цилиндры
+  (Bicep, Forearm, Thigh, Shin, Short, ShoeTop) и шары в суставах (Delt, Elbow, Knee), поэтому
+  на сгибах нет щелей и углов. Голова — шар + челюсть-цилиндр, нос, глаза-шары, шлем (наушники-диски,
+  ремень). Шея — цилиндр на корпусе.
+* Атрибут `Slot` у детали говорит, каким цветом её красить (Skin, Singlet, Trim, Headgear, Anklet,
+  Shoe, Eye; **Sleeve / Pant / Collar** — на ковре цвет кожи, вне ковра — разминочный костюм).
+* Мелкие детали (глаза, нос, ремни, лента, локти) — `CastShadow = false`: тени от них не видны,
+  а рендер дешевле. Итого 48 частей на борца, из них видно 39.
 * Все части тела: `Massless`, `CanCollide = false`, `CollisionGroup = "Wrestler"` (группа не сталкивается сама с собой).
 * У борца в шаблоне есть `Head/NameTag` (BillboardGui) и `HumanoidRootPart/ChallengePrompt`; у бота сервер удаляет prompt.
+
+### Походка вне ковра (`client/Visuals.lua → lobbyPose / WalkFeet`)
+* В лобби работает стандартное управление Roblox (`Controller:SetLobbyMode`): ходьба
+  `Config.Lobby.WalkSpeed`, бег — **Shift** (на геймпаде нажать стик), прыжок, корпус сам
+  поворачивается по ходу. На ковре управление снова ведёт Controller.
+* Ноги идут по циклу шага: ступня на опоре движется ровно со скоростью тела (не скользит),
+  длина шага ограничена длиной ноги, быстрее — чаще шаги; шаг плавно переходит в бег
+  (короче опора, фаза полёта, руки согнуты). Таз качается и поворачивается за ногой, плечи —
+  навстречу, руки маховые, корпус кренится в поворот, голова смотрит в поворот. Стоя —
+  переступания при развороте, дыхание, перенос веса, иногда оглядывается. В прыжке — группировка.
+* Разворот: корень Roblox поворачивается рывком, тело доворачивается плавно (`Lobby.TurnSmooth`).
+* **Оптимизация:** тела вне ковра дальше `Lobby.LodFar` от камеры анимируются раз в `LodRate`
+  кадров, дальше `LodCull` — не пересчитываются вовсе. Борцы на коврах — всегда каждый кадр.
 
 ### Свой персонаж из Blender
 Можно заменить блоки мешами (MeshPart), если сохранить **имена частей и суставов** и иерархию:

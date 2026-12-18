@@ -16,6 +16,7 @@
   menu    — меню лобби: все события и нажатие каждой кнопки, свет локаций
   push    — WASD: удержание направлением, ширина зоны, причины, проход «с угла»
   stamina — «жмёт всё подряд» 40 с: когда выдыхается и как быстро восстанавливается
+  walk    — лобби: шаг, бег, повороты, прыжок — ступни не скользят, IK дотягивается, LOD
 Не заменяет проверку в Studio: физика, рендер и сеть здесь упрощены.
 """
 import glob
@@ -58,7 +59,7 @@ def syntax():
 
 
 def main():
-    suites = sys.argv[1:] or ["syntax", "server", "tut", "mp", "client", "menu", "push", "stamina"]
+    suites = sys.argv[1:] or ["syntax", "server", "tut", "mp", "client", "menu", "push", "stamina", "walk"]
     errors = 0
     for s in suites:
         print(f"== {s}")
@@ -86,6 +87,9 @@ def main():
         elif s == "stamina":
             for seed in (4, 5, 6):
                 runtime([], "simstamina", SEED=seed)
+        elif s == "walk":
+            g = runtime([], "simwalk", SEED=1, SIM_SECONDS=20, SNAPFILE=os.environ.get("WALK_SNAP"))
+            errors += int(g.ERRORS or 0)
         elif s == "menu":
             g = runtime(["mock_mp"], "simmenu")
             errors += int(g.ERRORS or 0)

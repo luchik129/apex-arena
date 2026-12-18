@@ -62,6 +62,12 @@ function Input.new(hud)
 			if MOVE[io.KeyCode] then
 				self.held[io.KeyCode] = true
 			end
+			-- бег в лобби: Shift держать, на геймпаде — нажать стик (L3), переключатель
+			if io.KeyCode == Enum.KeyCode.LeftShift or io.KeyCode == Enum.KeyCode.RightShift then
+				self.sprintKey = true
+			elseif io.KeyCode == Enum.KeyCode.ButtonL3 then
+				self.sprintToggle = not self.sprintToggle
+			end
 			local a = Input.Keys[io.KeyCode]
 			if a then
 				self:Fire(a, true)
@@ -79,6 +85,9 @@ function Input.new(hud)
 		local a = Input.Keys[io.KeyCode]
 		if a then
 			self:Fire(a, false)
+		end
+		if io.KeyCode == Enum.KeyCode.LeftShift or io.KeyCode == Enum.KeyCode.RightShift then
+			self.sprintKey = false
 		end
 		if MOVE[io.KeyCode] then
 			self.held[io.KeyCode] = nil
@@ -190,6 +199,21 @@ function Input:GetMove()
 		v = v.Unit
 	end
 	return v
+end
+
+-- Бег в лобби. Тач: стик, оттянутый до края (стандартный стик Roblox сам даёт полную скорость).
+function Input:Sprinting()
+	if self.sprintKey then
+		return true
+	end
+	if self.sprintToggle then
+		if self.pad.Magnitude < 0.2 then
+			self.sprintToggle = false -- отпустил стик — бег выключился
+			return false
+		end
+		return true
+	end
+	return false
 end
 
 function Input:ConsumeLook()

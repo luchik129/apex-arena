@@ -12,6 +12,18 @@ Config.Character = {
 	GroundOffset = 2.6,
 }
 
+-- Лобби: обычная ходьба, бег (Shift / L3), прыжок
+Config.Lobby = {
+	WalkSpeed = 11,
+	RunSpeed = 18,
+	JumpPower = 38,
+	TurnSmooth = 14, -- плавность разворота тела (визуально; корень Roblox поворачивает сам)
+	-- оптимизация: игроки дальше LodFar от камеры анимируются реже, дальше LodCull — замирают
+	LodFar = 70,
+	LodCull = 180,
+	LodRate = 3, -- раз в столько кадров для дальних
+}
+
 -- Передвижение в стойке
 Config.Move = {
 	StanceSpeed = 9, -- макс. скорость в стойке

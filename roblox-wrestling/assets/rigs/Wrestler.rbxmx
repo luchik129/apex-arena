@@ -215,10 +215,11 @@
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">0</token>
         <Vector3 name="size">
-          <X>1.05</X>
-          <Y>1.15</Y>
-          <Z>1.1</Z>
+          <X>1.12</X>
+          <Y>1.12</Y>
+          <Z>1.12</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -359,7 +360,7 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
@@ -370,6 +371,7 @@
           <Z>0.52</Z>
         </Vector3>
         <token name="TopSurface">0</token>
+        <float name="Transparency">1</float>
       </Properties>
       <Item class="Motor6D" referent="13">
         <Properties>
@@ -429,7 +431,7 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
@@ -440,6 +442,7 @@
           <Z>0.46</Z>
         </Vector3>
         <token name="TopSurface">0</token>
+        <float name="Transparency">1</float>
       </Properties>
       <Item class="Motor6D" referent="15">
         <Properties>
@@ -504,10 +507,11 @@
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">0</token>
         <Vector3 name="size">
-          <X>0.48</X>
-          <Y>0.44</Y>
-          <Z>0.5</Z>
+          <X>0.46</X>
+          <Y>0.46</Y>
+          <Z>0.46</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -569,7 +573,7 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
@@ -580,6 +584,7 @@
           <Z>0.52</Z>
         </Vector3>
         <token name="TopSurface">0</token>
+        <float name="Transparency">1</float>
       </Properties>
       <Item class="Motor6D" referent="19">
         <Properties>
@@ -639,7 +644,7 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
@@ -650,6 +655,7 @@
           <Z>0.46</Z>
         </Vector3>
         <token name="TopSurface">0</token>
+        <float name="Transparency">1</float>
       </Properties>
       <Item class="Motor6D" referent="21">
         <Properties>
@@ -714,10 +720,11 @@
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">0</token>
         <Vector3 name="size">
-          <X>0.48</X>
-          <Y>0.44</Y>
-          <Z>0.5</Z>
+          <X>0.46</X>
+          <Y>0.46</Y>
+          <Z>0.46</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -779,7 +786,7 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
@@ -790,6 +797,7 @@
           <Z>0.66</Z>
         </Vector3>
         <token name="TopSurface">0</token>
+        <float name="Transparency">1</float>
       </Properties>
       <Item class="Motor6D" referent="25">
         <Properties>
@@ -849,7 +857,7 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
@@ -860,6 +868,7 @@
           <Z>0.56</Z>
         </Vector3>
         <token name="TopSurface">0</token>
+        <float name="Transparency">1</float>
       </Properties>
       <Item class="Motor6D" referent="27">
         <Properties>
@@ -989,7 +998,7 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
@@ -1000,6 +1009,7 @@
           <Z>0.66</Z>
         </Vector3>
         <token name="TopSurface">0</token>
+        <float name="Transparency">1</float>
       </Properties>
       <Item class="Motor6D" referent="31">
         <Properties>
@@ -1059,7 +1069,7 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
         <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
@@ -1070,6 +1080,7 @@
           <Z>0.56</Z>
         </Vector3>
         <token name="TopSurface">0</token>
+        <float name="Transparency">1</float>
       </Properties>
       <Item class="Motor6D" referent="33">
         <Properties>
@@ -1179,19 +1190,19 @@
     </Item>
     <Item class="Part" referent="36">
       <Properties>
-        <string name="Name">EarL</string>
+        <string name="Name">Jaw</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AggAAABIZWFkZ2Vhcg==</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABTa2lu</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
-          <X>-0.58</X>
-          <Y>5.63</Y>
-          <Z>0.02</Z>
-          <R00>1</R00>
-          <R01>0</R01>
+          <X>0</X>
+          <Y>5.43</Y>
+          <Z>-0.06</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
           <R02>0</R02>
-          <R10>0</R10>
-          <R11>1</R11>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
           <R12>0</R12>
           <R20>0</R20>
           <R21>0</R21>
@@ -1202,13 +1213,14 @@
         <bool name="CanTouch">false</bool>
         <bool name="CastShadow">true</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">1315862</Color3uint8>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">2</token>
         <Vector3 name="size">
-          <X>0.16</X>
-          <Y>0.62</Y>
-          <Z>0.62</Z>
+          <X>0.62</X>
+          <Y>0.86</Y>
+          <Z>0.86</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -1216,14 +1228,14 @@
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
-            <X>-0.58</X>
-            <Y>-0.02</Y>
-            <Z>0.02</Z>
-            <R00>1</R00>
-            <R01>0</R01>
+            <X>0</X>
+            <Y>-0.22</Y>
+            <Z>-0.06</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
             <R02>0</R02>
-            <R10>0</R10>
-            <R11>1</R11>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
             <R12>0</R12>
             <R20>0</R20>
             <R21>0</R21>
@@ -1250,14 +1262,14 @@
     </Item>
     <Item class="Part" referent="38">
       <Properties>
-        <string name="Name">EarR</string>
+        <string name="Name">Nose</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AggAAABIZWFkZ2Vhcg==</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABTa2lu</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
-          <X>0.58</X>
-          <Y>5.63</Y>
-          <Z>0.02</Z>
+          <X>0</X>
+          <Y>5.59</Y>
+          <Z>-0.55</Z>
           <R00>1</R00>
           <R01>0</R01>
           <R02>0</R02>
@@ -1271,15 +1283,15 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">1315862</Color3uint8>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
         <Vector3 name="size">
-          <X>0.16</X>
-          <Y>0.62</Y>
-          <Z>0.62</Z>
+          <X>0.14</X>
+          <Y>0.24</Y>
+          <Z>0.14</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -1287,9 +1299,9 @@
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
-            <X>0.58</X>
-            <Y>-0.02</Y>
-            <Z>0.02</Z>
+            <X>0</X>
+            <Y>-0.06</Y>
+            <Z>-0.55</Z>
             <R00>1</R00>
             <R01>0</R01>
             <R02>0</R02>
@@ -1321,14 +1333,14 @@
     </Item>
     <Item class="Part" referent="40">
       <Properties>
-        <string name="Name">Strap</string>
+        <string name="Name">EyeL</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AggAAABIZWFkZ2Vhcg==</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgMAAABFeWU=</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
-          <X>0</X>
-          <Y>6.25</Y>
-          <Z>0.05</Z>
+          <X>-0.19</X>
+          <Y>5.71</Y>
+          <Z>-0.5</Z>
           <R00>1</R00>
           <R01>0</R01>
           <R02>0</R02>
@@ -1342,15 +1354,16 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">1315862</Color3uint8>
+        <Color3uint8 name="Color3uint8">1315860</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">0</token>
         <Vector3 name="size">
-          <X>1.12</X>
-          <Y>0.14</Y>
-          <Z>0.2</Z>
+          <X>0.13</X>
+          <Y>0.13</Y>
+          <Z>0.13</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -1358,9 +1371,9 @@
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
-            <X>0</X>
-            <Y>0.6</Y>
-            <Z>0.05</Z>
+            <X>-0.19</X>
+            <Y>0.06</Y>
+            <Z>-0.5</Z>
             <R00>1</R00>
             <R01>0</R01>
             <R02>0</R02>
@@ -1392,14 +1405,14 @@
     </Item>
     <Item class="Part" referent="42">
       <Properties>
-        <string name="Name">ChinStrap</string>
+        <string name="Name">EyeR</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AggAAABIZWFkZ2Vhcg==</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgMAAABFeWU=</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
-          <X>0</X>
-          <Y>5.15</Y>
-          <Z>-0.44</Z>
+          <X>0.19</X>
+          <Y>5.71</Y>
+          <Z>-0.5</Z>
           <R00>1</R00>
           <R01>0</R01>
           <R02>0</R02>
@@ -1413,15 +1426,16 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">1315862</Color3uint8>
+        <Color3uint8 name="Color3uint8">1315860</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">0</token>
         <Vector3 name="size">
-          <X>0.9</X>
-          <Y>0.12</Y>
-          <Z>0.14</Z>
+          <X>0.13</X>
+          <Y>0.13</Y>
+          <Z>0.13</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -1429,9 +1443,9 @@
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
-            <X>0</X>
-            <Y>-0.5</Y>
-            <Z>-0.44</Z>
+            <X>0.19</X>
+            <Y>0.06</Y>
+            <Z>-0.5</Z>
             <R00>1</R00>
             <R01>0</R01>
             <R02>0</R02>
@@ -1463,14 +1477,14 @@
     </Item>
     <Item class="Part" referent="44">
       <Properties>
-        <string name="Name">EyeL</string>
+        <string name="Name">EarL</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgMAAABFeWU=</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AggAAABIZWFkZ2Vhcg==</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
-          <X>-0.22</X>
-          <Y>5.73</Y>
-          <Z>-0.555</Z>
+          <X>-0.56</X>
+          <Y>5.61</Y>
+          <Z>0.02</Z>
           <R00>1</R00>
           <R01>0</R01>
           <R02>0</R02>
@@ -1486,13 +1500,14 @@
         <bool name="CanTouch">false</bool>
         <bool name="CastShadow">true</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">1315860</Color3uint8>
+        <Color3uint8 name="Color3uint8">1315862</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">2</token>
         <Vector3 name="size">
-          <X>0.14</X>
-          <Y>0.16</Y>
-          <Z>0.05</Z>
+          <X>0.2</X>
+          <Y>0.64</Y>
+          <Z>0.64</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -1500,9 +1515,9 @@
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
-            <X>-0.22</X>
-            <Y>0.08</Y>
-            <Z>-0.555</Z>
+            <X>-0.56</X>
+            <Y>-0.04</Y>
+            <Z>0.02</Z>
             <R00>1</R00>
             <R01>0</R01>
             <R02>0</R02>
@@ -1534,14 +1549,14 @@
     </Item>
     <Item class="Part" referent="46">
       <Properties>
-        <string name="Name">EyeR</string>
+        <string name="Name">EarR</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgMAAABFeWU=</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AggAAABIZWFkZ2Vhcg==</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
-          <X>0.22</X>
-          <Y>5.73</Y>
-          <Z>-0.555</Z>
+          <X>0.56</X>
+          <Y>5.61</Y>
+          <Z>0.02</Z>
           <R00>1</R00>
           <R01>0</R01>
           <R02>0</R02>
@@ -1557,13 +1572,14 @@
         <bool name="CanTouch">false</bool>
         <bool name="CastShadow">true</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">1315860</Color3uint8>
+        <Color3uint8 name="Color3uint8">1315862</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">2</token>
         <Vector3 name="size">
-          <X>0.14</X>
-          <Y>0.16</Y>
-          <Z>0.05</Z>
+          <X>0.2</X>
+          <Y>0.64</Y>
+          <Z>0.64</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -1571,9 +1587,9 @@
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
-            <X>0.22</X>
-            <Y>0.08</Y>
-            <Z>-0.555</Z>
+            <X>0.56</X>
+            <Y>-0.04</Y>
+            <Z>0.02</Z>
             <R00>1</R00>
             <R01>0</R01>
             <R02>0</R02>
@@ -1605,14 +1621,86 @@
     </Item>
     <Item class="Part" referent="48">
       <Properties>
-        <string name="Name">Hair</string>
+        <string name="Name">Strap</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABIYWly</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AggAAABIZWFkZ2Vhcg==</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
           <X>0</X>
-          <Y>6.15</Y>
-          <Z>0.02</Z>
+          <Y>5.65</Y>
+          <Z>0.04</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>0</R01>
+          <R02>1</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>-1</R20>
+          <R21>0</R21>
+          <R22>0.00000000000000006123234</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">false</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">1315862</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>0.2</X>
+          <Y>1.18</Y>
+          <Z>1.18</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="49">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0.04</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>0</R01>
+            <R02>1</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>-1</R20>
+            <R21>0</R21>
+            <R22>0.00000000000000006123234</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">7</Ref>
+          <Ref name="Part1">48</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="50">
+      <Properties>
+        <string name="Name">ChinStrap</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AggAAABIZWFkZ2Vhcg==</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>0</X>
+          <Y>5.1</Y>
+          <Z>-0.38</Z>
           <R00>1</R00>
           <R01>0</R01>
           <R02>0</R02>
@@ -1626,25 +1714,25 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">2957334</Color3uint8>
+        <Color3uint8 name="Color3uint8">1315862</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
         <Vector3 name="size">
-          <X>1.08</X>
-          <Y>0.22</Y>
-          <Z>1.12</Z>
+          <X>0.5</X>
+          <Y>0.16</Y>
+          <Z>0.2</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
-      <Item class="Weld" referent="49">
+      <Item class="Weld" referent="51">
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
             <X>0</X>
-            <Y>0.5</Y>
-            <Z>0.02</Z>
+            <Y>-0.55</Y>
+            <Z>-0.38</Z>
             <R00>1</R00>
             <R01>0</R01>
             <R02>0</R02>
@@ -1670,15 +1758,87 @@
             <R22>1</R22>
           </CoordinateFrame>
           <Ref name="Part0">7</Ref>
-          <Ref name="Part1">48</Ref>
+          <Ref name="Part1">50</Ref>
         </Properties>
       </Item>
     </Item>
-    <Item class="Part" referent="50">
+    <Item class="Part" referent="52">
+      <Properties>
+        <string name="Name">Neck</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABTa2lu</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>0</X>
+          <Y>5.2</Y>
+          <Z>0.02</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>0.5</X>
+          <Y>0.6</Y>
+          <Z>0.6</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="53">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0.95</Y>
+            <Z>0.02</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">5</Ref>
+          <Ref name="Part1">52</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="54">
       <Properties>
         <string name="Name">Chest</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABTa2lu</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABDb2xsYXI=</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
           <X>0</X>
@@ -1709,154 +1869,12 @@
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
-      <Item class="Weld" referent="51">
+      <Item class="Weld" referent="55">
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
             <X>0</X>
             <Y>0.55</Y>
-            <Z>0</Z>
-            <R00>1</R00>
-            <R01>0</R01>
-            <R02>0</R02>
-            <R10>0</R10>
-            <R11>1</R11>
-            <R12>0</R12>
-            <R20>0</R20>
-            <R21>0</R21>
-            <R22>1</R22>
-          </CoordinateFrame>
-          <CoordinateFrame name="C1">
-            <X>0</X>
-            <Y>0</Y>
-            <Z>0</Z>
-            <R00>1</R00>
-            <R01>0</R01>
-            <R02>0</R02>
-            <R10>0</R10>
-            <R11>1</R11>
-            <R12>0</R12>
-            <R20>0</R20>
-            <R21>0</R21>
-            <R22>1</R22>
-          </CoordinateFrame>
-          <Ref name="Part0">5</Ref>
-          <Ref name="Part1">50</Ref>
-        </Properties>
-      </Item>
-    </Item>
-    <Item class="Part" referent="52">
-      <Properties>
-        <string name="Name">StrapL</string>
-        <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgcAAABTaW5nbGV0</BinaryString>
-        <token name="BottomSurface">0</token>
-        <CoordinateFrame name="CFrame">
-          <X>-0.55</X>
-          <Y>4.77</Y>
-          <Z>0</Z>
-          <R00>1</R00>
-          <R01>0</R01>
-          <R02>0</R02>
-          <R10>0</R10>
-          <R11>1</R11>
-          <R12>0</R12>
-          <R20>0</R20>
-          <R21>0</R21>
-          <R22>1</R22>
-        </CoordinateFrame>
-        <bool name="CanCollide">false</bool>
-        <bool name="CanQuery">false</bool>
-        <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
-        <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">9836068</Color3uint8>
-        <bool name="Massless">true</bool>
-        <token name="Material">272</token>
-        <Vector3 name="size">
-          <X>0.32</X>
-          <Y>0.6</Y>
-          <Z>1.06</Z>
-        </Vector3>
-        <token name="TopSurface">0</token>
-      </Properties>
-      <Item class="Weld" referent="53">
-        <Properties>
-          <string name="Name">Weld</string>
-          <CoordinateFrame name="C0">
-            <X>-0.55</X>
-            <Y>0.52</Y>
-            <Z>0</Z>
-            <R00>1</R00>
-            <R01>0</R01>
-            <R02>0</R02>
-            <R10>0</R10>
-            <R11>1</R11>
-            <R12>0</R12>
-            <R20>0</R20>
-            <R21>0</R21>
-            <R22>1</R22>
-          </CoordinateFrame>
-          <CoordinateFrame name="C1">
-            <X>0</X>
-            <Y>0</Y>
-            <Z>0</Z>
-            <R00>1</R00>
-            <R01>0</R01>
-            <R02>0</R02>
-            <R10>0</R10>
-            <R11>1</R11>
-            <R12>0</R12>
-            <R20>0</R20>
-            <R21>0</R21>
-            <R22>1</R22>
-          </CoordinateFrame>
-          <Ref name="Part0">5</Ref>
-          <Ref name="Part1">52</Ref>
-        </Properties>
-      </Item>
-    </Item>
-    <Item class="Part" referent="54">
-      <Properties>
-        <string name="Name">StrapR</string>
-        <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgcAAABTaW5nbGV0</BinaryString>
-        <token name="BottomSurface">0</token>
-        <CoordinateFrame name="CFrame">
-          <X>0.55</X>
-          <Y>4.77</Y>
-          <Z>0</Z>
-          <R00>1</R00>
-          <R01>0</R01>
-          <R02>0</R02>
-          <R10>0</R10>
-          <R11>1</R11>
-          <R12>0</R12>
-          <R20>0</R20>
-          <R21>0</R21>
-          <R22>1</R22>
-        </CoordinateFrame>
-        <bool name="CanCollide">false</bool>
-        <bool name="CanQuery">false</bool>
-        <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
-        <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">9836068</Color3uint8>
-        <bool name="Massless">true</bool>
-        <token name="Material">272</token>
-        <Vector3 name="size">
-          <X>0.32</X>
-          <Y>0.6</Y>
-          <Z>1.06</Z>
-        </Vector3>
-        <token name="TopSurface">0</token>
-      </Properties>
-      <Item class="Weld" referent="55">
-        <Properties>
-          <string name="Name">Weld</string>
-          <CoordinateFrame name="C0">
-            <X>0.55</X>
-            <Y>0.52</Y>
             <Z>0</Z>
             <R00>1</R00>
             <R01>0</R01>
@@ -1889,13 +1907,13 @@
     </Item>
     <Item class="Part" referent="56">
       <Properties>
-        <string name="Name">Stripe</string>
+        <string name="Name">StrapL</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABUcmlt</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgcAAABTaW5nbGV0</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
-          <X>0</X>
-          <Y>4.15</Y>
+          <X>-0.52</X>
+          <Y>4.77</Y>
           <Z>0</Z>
           <R00>1</R00>
           <R01>0</R01>
@@ -1910,15 +1928,15 @@
         <bool name="CanCollide">false</bool>
         <bool name="CanQuery">false</bool>
         <bool name="CanTouch">false</bool>
-        <bool name="CastShadow">true</bool>
+        <bool name="CastShadow">false</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">15790320</Color3uint8>
+        <Color3uint8 name="Color3uint8">9836068</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
         <Vector3 name="size">
-          <X>1.8</X>
-          <Y>0.14</Y>
-          <Z>1.05</Z>
+          <X>0.32</X>
+          <Y>0.6</Y>
+          <Z>1.06</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
@@ -1926,8 +1944,8 @@
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
-            <X>0</X>
-            <Y>-0.1</Y>
+            <X>-0.52</X>
+            <Y>0.52</Y>
             <Z>0</Z>
             <R00>1</R00>
             <R01>0</R01>
@@ -1960,13 +1978,155 @@
     </Item>
     <Item class="Part" referent="58">
       <Properties>
-        <string name="Name">ShortL</string>
+        <string name="Name">StrapR</string>
         <bool name="Anchored">false</bool>
         <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgcAAABTaW5nbGV0</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
-          <X>-0.42</X>
-          <Y>2.695</Y>
+          <X>0.52</X>
+          <Y>4.77</Y>
+          <Z>0</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">false</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">9836068</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <Vector3 name="size">
+          <X>0.32</X>
+          <Y>0.6</Y>
+          <Z>1.06</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="59">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0.52</X>
+            <Y>0.52</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">5</Ref>
+          <Ref name="Part1">58</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="60">
+      <Properties>
+        <string name="Name">Stripe</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABUcmlt</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>0</X>
+          <Y>4.15</Y>
+          <Z>0</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">false</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15790320</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <Vector3 name="size">
+          <X>1.8</X>
+          <Y>0.14</Y>
+          <Z>1.05</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="61">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>-0.1</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">5</Ref>
+          <Ref name="Part1">60</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="62">
+      <Properties>
+        <string name="Name">DeltL</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABTbGVldmU=</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>-1</X>
+          <Y>4.7</Y>
           <Z>0</Z>
           <R00>1</R00>
           <R01>0</R01>
@@ -1983,28 +2143,605 @@
         <bool name="CanTouch">false</bool>
         <bool name="CastShadow">true</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">9836068</Color3uint8>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">0</token>
         <Vector3 name="size">
           <X>0.7</X>
-          <Y>0.55</Y>
+          <Y>0.7</Y>
           <Z>0.7</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
-      <Item class="Weld" referent="59">
+      <Item class="Weld" referent="63">
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
             <X>0</X>
-            <Y>0.42</Y>
+            <Y>0.5</Y>
             <Z>0</Z>
             <R00>1</R00>
             <R01>0</R01>
             <R02>0</R02>
             <R10>0</R10>
             <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">12</Ref>
+          <Ref name="Part1">62</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="64">
+      <Properties>
+        <string name="Name">DeltR</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABTbGVldmU=</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>1</X>
+          <Y>4.7</Y>
+          <Z>0</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">0</token>
+        <Vector3 name="size">
+          <X>0.7</X>
+          <Y>0.7</Y>
+          <Z>0.7</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="65">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0.5</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">18</Ref>
+          <Ref name="Part1">64</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="66">
+      <Properties>
+        <string name="Name">BicepL</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABTbGVldmU=</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>-1</X>
+          <Y>4.2</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>1.1</X>
+          <Y>0.54</Y>
+          <Z>0.54</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="67">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">12</Ref>
+          <Ref name="Part1">66</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="68">
+      <Properties>
+        <string name="Name">BicepR</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABTbGVldmU=</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>1</X>
+          <Y>4.2</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>1.1</X>
+          <Y>0.54</Y>
+          <Z>0.54</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="69">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">18</Ref>
+          <Ref name="Part1">68</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="70">
+      <Properties>
+        <string name="Name">ElbowL</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABTbGVldmU=</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>-1</X>
+          <Y>3.65</Y>
+          <Z>0</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">false</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">0</token>
+        <Vector3 name="size">
+          <X>0.46</X>
+          <Y>0.46</Y>
+          <Z>0.46</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="71">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0.5</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">14</Ref>
+          <Ref name="Part1">70</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="72">
+      <Properties>
+        <string name="Name">ElbowR</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABTbGVldmU=</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>1</X>
+          <Y>3.65</Y>
+          <Z>0</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">false</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">0</token>
+        <Vector3 name="size">
+          <X>0.46</X>
+          <Y>0.46</Y>
+          <Z>0.46</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="73">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0.5</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">20</Ref>
+          <Ref name="Part1">72</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="74">
+      <Properties>
+        <string name="Name">ForearmL</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABTbGVldmU=</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>-1</X>
+          <Y>3.15</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>1</X>
+          <Y>0.44</Y>
+          <Z>0.44</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="75">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">14</Ref>
+          <Ref name="Part1">74</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="76">
+      <Properties>
+        <string name="Name">ForearmR</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABTbGVldmU=</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>1</X>
+          <Y>3.15</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>1</X>
+          <Y>0.44</Y>
+          <Z>0.44</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="77">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">20</Ref>
+          <Ref name="Part1">76</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="78">
+      <Properties>
+        <string name="Name">ShortL</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgcAAABTaW5nbGV0</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>-0.42</X>
+          <Y>2.675</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">9836068</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>0.6</X>
+          <Y>0.76</Y>
+          <Z>0.76</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="79">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0.4</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
             <R12>0</R12>
             <R20>0</R20>
             <R21>0</R21>
@@ -2025,11 +2762,11 @@
             <R22>1</R22>
           </CoordinateFrame>
           <Ref name="Part0">24</Ref>
-          <Ref name="Part1">58</Ref>
+          <Ref name="Part1">78</Ref>
         </Properties>
       </Item>
     </Item>
-    <Item class="Part" referent="60">
+    <Item class="Part" referent="80">
       <Properties>
         <string name="Name">ShortR</string>
         <bool name="Anchored">false</bool>
@@ -2037,13 +2774,13 @@
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
           <X>0.42</X>
-          <Y>2.695</Y>
+          <Y>2.675</Y>
           <Z>0</Z>
-          <R00>1</R00>
-          <R01>0</R01>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
           <R02>0</R02>
-          <R10>0</R10>
-          <R11>1</R11>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
           <R12>0</R12>
           <R20>0</R20>
           <R21>0</R21>
@@ -2057,25 +2794,26 @@
         <Color3uint8 name="Color3uint8">9836068</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">2</token>
         <Vector3 name="size">
-          <X>0.7</X>
-          <Y>0.55</Y>
-          <Z>0.7</Z>
+          <X>0.6</X>
+          <Y>0.76</Y>
+          <Z>0.76</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
-      <Item class="Weld" referent="61">
+      <Item class="Weld" referent="81">
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
             <X>0</X>
-            <Y>0.42</Y>
+            <Y>0.4</Y>
             <Z>0</Z>
-            <R00>1</R00>
-            <R01>0</R01>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
             <R02>0</R02>
-            <R10>0</R10>
-            <R11>1</R11>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
             <R12>0</R12>
             <R20>0</R20>
             <R21>0</R21>
@@ -2096,19 +2834,163 @@
             <R22>1</R22>
           </CoordinateFrame>
           <Ref name="Part0">30</Ref>
-          <Ref name="Part1">60</Ref>
+          <Ref name="Part1">80</Ref>
         </Properties>
       </Item>
     </Item>
-    <Item class="Part" referent="62">
+    <Item class="Part" referent="82">
       <Properties>
-        <string name="Name">ShoeTopL</string>
+        <string name="Name">ThighL</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABTaG9l</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABQYW50</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
           <X>-0.42</X>
-          <Y>0.5</Y>
+          <Y>2.275</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>1.35</X>
+          <Y>0.7</Y>
+          <Z>0.7</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="83">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">24</Ref>
+          <Ref name="Part1">82</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="84">
+      <Properties>
+        <string name="Name">ThighR</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABQYW50</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>0.42</X>
+          <Y>2.275</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>1.35</X>
+          <Y>0.7</Y>
+          <Z>0.7</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="85">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">30</Ref>
+          <Ref name="Part1">84</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="86">
+      <Properties>
+        <string name="Name">KneeL</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABQYW50</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>-0.42</X>
+          <Y>1.6</Y>
           <Z>0</Z>
           <R00>1</R00>
           <R01>0</R01>
@@ -2125,22 +3007,23 @@
         <bool name="CanTouch">false</bool>
         <bool name="CastShadow">true</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">1644828</Color3uint8>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">0</token>
         <Vector3 name="size">
-          <X>0.6</X>
-          <Y>0.42</Y>
-          <Z>0.6</Z>
+          <X>0.58</X>
+          <Y>0.58</Y>
+          <Z>0.58</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
-      <Item class="Weld" referent="63">
+      <Item class="Weld" referent="87">
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
             <X>0</X>
-            <Y>-0.45</Y>
+            <Y>0.65</Y>
             <Z>0</Z>
             <R00>1</R00>
             <R01>0</R01>
@@ -2167,25 +3050,241 @@
             <R22>1</R22>
           </CoordinateFrame>
           <Ref name="Part0">26</Ref>
-          <Ref name="Part1">62</Ref>
+          <Ref name="Part1">86</Ref>
         </Properties>
       </Item>
     </Item>
-    <Item class="Part" referent="64">
+    <Item class="Part" referent="88">
       <Properties>
-        <string name="Name">ShoeTopR</string>
+        <string name="Name">KneeR</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABTaG9l</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABQYW50</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
           <X>0.42</X>
-          <Y>0.5</Y>
+          <Y>1.6</Y>
           <Z>0</Z>
           <R00>1</R00>
           <R01>0</R01>
           <R02>0</R02>
           <R10>0</R10>
           <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">0</token>
+        <Vector3 name="size">
+          <X>0.58</X>
+          <Y>0.58</Y>
+          <Z>0.58</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="89">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0.65</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">32</Ref>
+          <Ref name="Part1">88</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="90">
+      <Properties>
+        <string name="Name">ShinL</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABQYW50</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>-0.42</X>
+          <Y>0.95</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>1.3</X>
+          <Y>0.54</Y>
+          <Z>0.54</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="91">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">26</Ref>
+          <Ref name="Part1">90</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="92">
+      <Properties>
+        <string name="Name">ShinR</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABQYW50</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>0.42</X>
+          <Y>0.95</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">true</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">15384736</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>1.3</X>
+          <Y>0.54</Y>
+          <Z>0.54</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="93">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">32</Ref>
+          <Ref name="Part1">92</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="94">
+      <Properties>
+        <string name="Name">ShoeTopL</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABTaG9l</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>-0.42</X>
+          <Y>0.53</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
           <R12>0</R12>
           <R20>0</R20>
           <R21>0</R21>
@@ -2199,25 +3298,26 @@
         <Color3uint8 name="Color3uint8">1644828</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">2</token>
         <Vector3 name="size">
-          <X>0.6</X>
-          <Y>0.42</Y>
+          <X>0.5</X>
+          <Y>0.6</Y>
           <Z>0.6</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
-      <Item class="Weld" referent="65">
+      <Item class="Weld" referent="95">
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
             <X>0</X>
-            <Y>-0.45</Y>
+            <Y>-0.42</Y>
             <Z>0</Z>
-            <R00>1</R00>
-            <R01>0</R01>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
             <R02>0</R02>
-            <R10>0</R10>
-            <R11>1</R11>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
             <R12>0</R12>
             <R20>0</R20>
             <R21>0</R21>
@@ -2237,26 +3337,26 @@
             <R21>0</R21>
             <R22>1</R22>
           </CoordinateFrame>
-          <Ref name="Part0">32</Ref>
-          <Ref name="Part1">64</Ref>
+          <Ref name="Part0">26</Ref>
+          <Ref name="Part1">94</Ref>
         </Properties>
       </Item>
     </Item>
-    <Item class="Part" referent="66">
+    <Item class="Part" referent="96">
       <Properties>
-        <string name="Name">Anklet</string>
+        <string name="Name">ShoeTopR</string>
         <bool name="Anchored">false</bool>
-        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABBbmtsZXQ=</BinaryString>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgQAAABTaG9l</BinaryString>
         <token name="BottomSurface">0</token>
         <CoordinateFrame name="CFrame">
           <X>0.42</X>
-          <Y>0.77</Y>
+          <Y>0.53</Y>
           <Z>0</Z>
-          <R00>1</R00>
-          <R01>0</R01>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
           <R02>0</R02>
-          <R10>0</R10>
-          <R11>1</R11>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
           <R12>0</R12>
           <R20>0</R20>
           <R21>0</R21>
@@ -2267,28 +3367,29 @@
         <bool name="CanTouch">false</bool>
         <bool name="CastShadow">true</bool>
         <string name="CollisionGroup">Wrestler</string>
-        <Color3uint8 name="Color3uint8">14425630</Color3uint8>
+        <Color3uint8 name="Color3uint8">1644828</Color3uint8>
         <bool name="Massless">true</bool>
         <token name="Material">272</token>
+        <token name="shape">2</token>
         <Vector3 name="size">
-          <X>0.64</X>
-          <Y>0.16</Y>
-          <Z>0.64</Z>
+          <X>0.5</X>
+          <Y>0.6</Y>
+          <Z>0.6</Z>
         </Vector3>
         <token name="TopSurface">0</token>
       </Properties>
-      <Item class="Weld" referent="67">
+      <Item class="Weld" referent="97">
         <Properties>
           <string name="Name">Weld</string>
           <CoordinateFrame name="C0">
             <X>0</X>
-            <Y>-0.18</Y>
+            <Y>-0.42</Y>
             <Z>0</Z>
-            <R00>1</R00>
-            <R01>0</R01>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
             <R02>0</R02>
-            <R10>0</R10>
-            <R11>1</R11>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
             <R12>0</R12>
             <R20>0</R20>
             <R21>0</R21>
@@ -2309,11 +3410,83 @@
             <R22>1</R22>
           </CoordinateFrame>
           <Ref name="Part0">32</Ref>
-          <Ref name="Part1">66</Ref>
+          <Ref name="Part1">96</Ref>
         </Properties>
       </Item>
     </Item>
-    <Item class="Humanoid" referent="68">
+    <Item class="Part" referent="98">
+      <Properties>
+        <string name="Name">Anklet</string>
+        <bool name="Anchored">false</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABTbG90AgYAAABBbmtsZXQ=</BinaryString>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>0.42</X>
+          <Y>0.83</Y>
+          <Z>0</Z>
+          <R00>0.00000000000000006123234</R00>
+          <R01>-1</R01>
+          <R02>0</R02>
+          <R10>1</R10>
+          <R11>0.00000000000000006123234</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <bool name="CanCollide">false</bool>
+        <bool name="CanQuery">false</bool>
+        <bool name="CanTouch">false</bool>
+        <bool name="CastShadow">false</bool>
+        <string name="CollisionGroup">Wrestler</string>
+        <Color3uint8 name="Color3uint8">14425630</Color3uint8>
+        <bool name="Massless">true</bool>
+        <token name="Material">272</token>
+        <token name="shape">2</token>
+        <Vector3 name="size">
+          <X>0.16</X>
+          <Y>0.64</Y>
+          <Z>0.64</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+      <Item class="Weld" referent="99">
+        <Properties>
+          <string name="Name">Weld</string>
+          <CoordinateFrame name="C0">
+            <X>0</X>
+            <Y>-0.12</Y>
+            <Z>0</Z>
+            <R00>0.00000000000000006123234</R00>
+            <R01>-1</R01>
+            <R02>0</R02>
+            <R10>1</R10>
+            <R11>0.00000000000000006123234</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <CoordinateFrame name="C1">
+            <X>0</X>
+            <Y>0</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Ref name="Part0">32</Ref>
+          <Ref name="Part1">98</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Humanoid" referent="100">
       <Properties>
         <string name="Name">Humanoid</string>
         <bool name="AutoRotate">false</bool>
@@ -2330,7 +3503,7 @@
         <bool name="UseJumpPower">true</bool>
         <float name="WalkSpeed">0</float>
       </Properties>
-      <Item class="Animator" referent="69">
+      <Item class="Animator" referent="101">
         <Properties>
           <string name="Name">Animator</string>
         </Properties>

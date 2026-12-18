@@ -119,10 +119,11 @@ for step = 1, math.floor((SIM_SECONDS or 60) / dt) do
     for _, r in pairs(vis.referee.refs) do lists[#lists+1] = r.list end
     for _, lst in ipairs(lists) do
       for _, part in ipairs(lst) do
-        if (part._p.LocalTransparencyModifier or 0) >= 1 then goto skip end
+        if (part._p.LocalTransparencyModifier or 0) >= 1 or (part._p.Transparency or 0) >= 1 then goto skip end
         do
         local cf = part._p.CFrame; local mm = cf.m; local sz = part._p.Size; local c = part._p.Color
-        out[#out+1] = string.format('{"p":[%.3f,%.3f,%.3f],"m":[%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f],"s":[%.3f,%.3f,%.3f],"c":"#%02x%02x%02x"}', cf.p[1],cf.p[2],cf.p[3], mm[1],mm[2],mm[3],mm[4],mm[5],mm[6],mm[7],mm[8],mm[9], sz.X,sz.Y,sz.Z, math.floor(c.R*255),math.floor(c.G*255),math.floor(c.B*255))
+        local sh = tostring(part._p.Shape or "Block"); sh = sh:find("Ball") and 0 or (sh:find("Cylinder") and 2 or 1)
+        out[#out+1] = string.format('{"p":[%.3f,%.3f,%.3f],"m":[%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f],"s":[%.3f,%.3f,%.3f],"c":"#%02x%02x%02x","sh":%d}', cf.p[1],cf.p[2],cf.p[3], mm[1],mm[2],mm[3],mm[4],mm[5],mm[6],mm[7],mm[8],mm[9], sz.X,sz.Y,sz.Z, math.floor(c.R*255),math.floor(c.G*255),math.floor(c.B*255), sh)
         end
         ::skip::
       end

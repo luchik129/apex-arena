@@ -459,6 +459,165 @@ return function(Config, Locations)
 		m.PrimaryPart = base
 	end
 
+	---------------------------------------------------------------------------------------
+	-- Лобби: разминка, трибуны, маты на стенах, двери, весы, баннеры, дорожки к площадкам
+	---------------------------------------------------------------------------------------
+	local MAROON, WOOD = RGB(110, 32, 42), RGB(186, 146, 100)
+
+	-- маты на стенах (как в настоящем зале): низ стены до 6 студов, с разрывами под двери
+	local function wallPadRun(parent, a, b, inward, color)
+		local d = b - a
+		local len = d.Magnitude
+		if len < 1 then
+			return
+		end
+		local mid = (a + b) / 2 + inward * 0.35
+		deco({ Name = "WallPad", Size = V(len, 6, 0.5), CFrame = CFrame.lookAt(mid + V(0, 3.1, 0), mid + V(0, 3.1, 0) + inward),
+			Color = color, Material = PAD, CastShadow = false, Parent = parent })
+	end
+
+	-- cf: на внутренней грани стены, -Z смотрит в зал
+	local function door(parent, cf, label_)
+		local m = folder("Doors", parent, "Model")
+		local frame = deco({ Name = "Frame", Size = V(9, 9.4, 0.6), CFrame = cf * CFrame.new(0, 4.7, 0), Color = RGB(48, 50, 56),
+			Material = Enum.Material.Metal, Parent = m })
+		for _, x in ipairs({ -2.1, 2.1 }) do
+			deco({ Name = "Leaf", Size = V(4, 8.6, 0.3), CFrame = cf * CFrame.new(x, 4.3, -0.3), Color = RGB(150, 40, 48),
+				Material = Enum.Material.Metal, Parent = m })
+			deco({ Name = "Window", Size = V(1.2, 2.6, 0.32), CFrame = cf * CFrame.new(x, 6.2, -0.32), Color = RGB(190, 210, 220),
+				Material = Enum.Material.Glass, Transparency = 0.3, CastShadow = false, Parent = m })
+			deco({ Name = "PushBar", Size = V(3.2, 0.25, 0.25), CFrame = cf * CFrame.new(x, 3.6, -0.55), Color = RGB(190, 190, 196),
+				Material = Enum.Material.Metal, CastShadow = false, Parent = m })
+		end
+		local sign = deco({ Name = "ExitSign", Size = V(3, 1, 0.4), CFrame = cf * CFrame.new(0, 10.2, -0.3), Color = RGB(30, 30, 34), Parent = m })
+		label(sign, Enum.NormalId.Front, label_ or "EXIT", RGB(230, 70, 60), Enum.Font.GothamBlack)
+		m.PrimaryPart = frame
+	end
+
+	-- разминочный ковёр с манекенами, матами и канатом
+	local function warmup(parent, center)
+		local m = folder("WarmUp", parent, "Model")
+		local base = part({ Name = "WarmUpMat", Size = V(28, 0.3, 22), CFrame = CFrame.new(center + V(0, 0.15, 0)), Color = RGB(38, 60, 104),
+			Material = VINYL, Parent = m })
+		disk(m, center, 14, 0.31, RGB(232, 230, 224), "Circle")
+		disk(m, center, 13.4, 0.32, RGB(38, 60, 104), "CircleFill")
+		local t = deco({ Name = "Title", Size = V(14, 0.02, 3), CFrame = CFrame.new(center + V(0, 0.34, 9)), Transparency = 1, Parent = m })
+		label(t, Enum.NormalId.Top, "WARM UP", RGB(232, 230, 224), Enum.Font.GothamBlack)
+		-- манекены для отработки (в них можно упереться)
+		for i, x in ipairs({ -9, -5 }) do
+			local cf = CFrame.new(center + V(x, 0.3, -7))
+			part({ Name = "Dummy" .. i, Shape = Enum.PartType.Cylinder, Size = V(5.2, 1.7, 1.7), CFrame = cf * CFrame.new(0, 2.6, 0) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = RGB(150, 112, 70), Material = Enum.Material.Leather, Parent = m })
+			deco({ Name = "Band", Shape = Enum.PartType.Cylinder, Size = V(0.4, 1.76, 1.76), CFrame = cf * CFrame.new(0, 3.6, 0) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = RGB(30, 30, 34), Material = Enum.Material.Fabric, Parent = m })
+		end
+		-- стопка матов
+		for k = 0, 2 do
+			part({ Name = "CrashPad", Size = V(6, 0.9, 4), CFrame = CFrame.new(center + V(10, 0.75 + k * 0.92, -7)) * CFrame.Angles(0, math.rad(k * 7 - 7), 0),
+				Color = (k % 2 == 0) and RGB(110, 32, 42) or RGB(38, 60, 104), Material = PAD, Parent = m })
+		end
+		-- канат для лазания с балки
+		deco({ Name = "Rope", Shape = Enum.PartType.Cylinder, Size = V(29, 0.4, 0.4), CFrame = CFrame.new(center + V(10, 15.5, 6)) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = RGB(196, 170, 120), Material = Enum.Material.Fabric, Parent = m })
+		deco({ Name = "RopeKnot", Shape = Enum.PartType.Ball, Size = V(0.8, 0.8, 0.8), CFrame = CFrame.new(center + V(10, 1.3, 6)),
+			Color = RGB(196, 170, 120), Material = Enum.Material.Fabric, Parent = m })
+		m.PrimaryPart = base
+	end
+
+	-- раскладные трибуны вдоль стены: ступени, на которые можно забраться
+	local function lobbyBleachers(parent, center, length, rows, facing)
+		local m = folder("Bleachers", parent, "Model")
+		local first
+		for i = 1, rows do
+			local h = 1.1 * i
+			local cf = center * CFrame.new(0, h / 2, -(i - 1) * 2.4 * facing)
+			local r = part({ Name = "Riser", Size = V(length, h, 2.4), CFrame = cf, Color = WOOD, Material = Enum.Material.WoodPlanks, Parent = m })
+			deco({ Name = "Edge", Size = V(length, 0.12, 0.3), CFrame = cf * CFrame.new(0, h / 2 + 0.02, 1.05 * facing), Color = RGB(214, 196, 150),
+				CastShadow = false, Parent = m })
+			first = first or r
+		end
+		for _, x in ipairs({ -length / 2 - 0.2, length / 2 + 0.2 }) do
+			deco({ Name = "Rail", Size = V(0.25, 1.1 * rows + 3, 0.25), CFrame = center * CFrame.new(x, (1.1 * rows + 3) / 2, -(rows - 1) * 1.2 * facing),
+				Color = RGB(90, 92, 98), Material = Enum.Material.Metal, Parent = m })
+		end
+		m.PrimaryPart = first
+	end
+
+	-- весы для взвешивания: платформа, стойка, табло
+	local function scale(parent, cf)
+		local m = folder("WeighIn", parent, "Model")
+		local base = part({ Name = "Platform", Size = V(3, 0.4, 3), CFrame = cf * CFrame.new(0, 0.2, 0), Color = RGB(70, 72, 78), Material = Enum.Material.Metal, Parent = m })
+		part({ Name = "Column", Size = V(0.4, 5, 0.4), CFrame = cf * CFrame.new(0, 2.7, 1.3), Color = RGB(160, 162, 168), Material = Enum.Material.Metal, Parent = m })
+		local head = deco({ Name = "Display", Size = V(2, 1.1, 0.4), CFrame = cf * CFrame.new(0, 5.5, 1.3), Color = RGB(24, 26, 30), Parent = m })
+		label(head, Enum.NormalId.Front, "152 LB", RGB(140, 220, 150), Enum.Font.Code)
+		local sign = deco({ Name = "Sign", Size = V(6, 1.4, 0.3), CFrame = cf * CFrame.new(0, 7.6, 1.6), Color = MAROON, Parent = m })
+		label(sign, Enum.NormalId.Front, "WEIGH-IN", RGB(240, 240, 240), Enum.Font.GothamBlack)
+		m.PrimaryPart = base
+	end
+
+	-- баннер чемпионов, висит на стене
+	local function champBanner(parent, cf, title, sub, color)
+		local m = folder("Banner", parent, "Model")
+		local b = deco({ Name = "Cloth", Size = V(7, 9, 0.2), CFrame = cf, Color = color, Material = Enum.Material.Fabric, CastShadow = false, Parent = m })
+		local t = deco({ Name = "Title", Size = V(6.4, 3, 0.22), CFrame = cf * CFrame.new(0, 1.8, 0), Transparency = 1, Parent = m })
+		label(t, Enum.NormalId.Front, title, RGB(240, 216, 120), Enum.Font.GothamBlack)
+		local u = deco({ Name = "Sub", Size = V(6.4, 3.4, 0.22), CFrame = cf * CFrame.new(0, -1.6, 0), Transparency = 1, Parent = m })
+		label(u, Enum.NormalId.Front, sub, RGB(235, 235, 235), Enum.Font.GothamBold)
+		deco({ Name = "Rod", Shape = Enum.PartType.Cylinder, Size = V(7.6, 0.3, 0.3), CFrame = cf * CFrame.new(0, 4.6, 0), Color = RGB(200, 170, 80),
+			Material = Enum.Material.Metal, CastShadow = false, Parent = m })
+		m.PrimaryPart = b
+	end
+
+	-- дорожка на полу от точки появления к площадке (цвет площадки)
+	local function guide(parent, from, to, color)
+		local a, b = V(from.X, 0.035, from.Z), V(to.X, 0.035, to.Z) -- над логотипом на полу
+		local d = b - a
+		local len = d.Magnitude - 6.5 -- до края площадки
+		if len < 2 then
+			return
+		end
+		local mid = a + d.Unit * (len / 2)
+		deco({ Name = "Guide", Size = V(1, 0.02, len), CFrame = CFrame.lookAt(mid, mid + d), Color = color, CastShadow = false, Parent = parent })
+	end
+
+	local function lobbyExtras(root, structure, decor, lights, O, W, H, D)
+		local extras = folder("Extras", decor)
+		-- маты на стенах (разрывы под двери: юг x = -4.5..4.5, запад z = 3.5..12.5)
+		local pads = folder("WallPads", extras)
+		local n, s_, w_, e_ = -D / 2 + 1, D / 2 - 1, -W / 2 + 1, W / 2 - 1
+		wallPadRun(pads, O + V(w_, 0, n), O + V(e_, 0, n), V(0, 0, 1), MAROON)
+		wallPadRun(pads, O + V(w_, 0, s_), O + V(-4.6, 0, s_), V(0, 0, -1), MAROON)
+		wallPadRun(pads, O + V(4.6, 0, s_), O + V(e_, 0, s_), V(0, 0, -1), MAROON)
+		wallPadRun(pads, O + V(w_, 0, n), O + V(w_, 0, 3.4), V(1, 0, 0), MAROON)
+		wallPadRun(pads, O + V(w_, 0, 12.6), O + V(w_, 0, s_), V(1, 0, 0), MAROON)
+		wallPadRun(pads, O + V(e_, 0, n), O + V(e_, 0, s_), V(-1, 0, 0), MAROON)
+		-- двери: главный вход за спиной у точки появления и боковая
+		door(extras, CFrame.lookAt(O + V(0, 0, s_), O + V(0, 0, s_ - 1)), "EXIT")
+		door(extras, CFrame.lookAt(O + V(w_, 0, 8), O + V(w_ + 1, 0, 8)), "LOCKER ROOM")
+		-- разминка (юго-запад) и трибуны (юго-восток, лицом к центру)
+		warmup(extras, O + V(-42, 0, 30))
+		lobbyBleachers(extras, CFrame.new(O + V(40, 0, 42.8)), 36, 4, -1)
+		-- весы у раздевалок
+		scale(extras, CFrame.new(O + V(W / 2 - 10, 0, 16)) * CFrame.Angles(0, math.rad(90), 0))
+		-- баннеры чемпионов на восточной стене, над шкафчиками
+		local years = { { "STATE CHAMPS", "2019" }, { "STATE CHAMPS", "2021" }, { "DISTRICT", "2023" }, { "STATE CHAMPS", "2024" } }
+		for i, y in ipairs(years) do
+			champBanner(extras, CFrame.new(O + V(W / 2 - 1.3, 16, -40 + (i - 1) * 10)) * CFrame.Angles(0, math.rad(90), 0), y[1], y[2],
+				(i % 2 == 1) and MAROON or RGB(28, 30, 36))
+		end
+		-- дорожки к площадкам
+		local guides = folder("Guides", extras)
+		local from = O + V(0, 0, 24)
+		guide(guides, from, O + V(-30, 0, -14), RGB(226, 186, 80))
+		guide(guides, from, O + V(0, 0, -14), RGB(96, 150, 220))
+		guide(guides, from, O + V(30, 0, -14), RGB(110, 200, 130))
+		-- свет над разминкой и трибунами: мягкие споты на балках
+		for _, c in ipairs({ O + V(-42, H - 3, 30), O + V(40, H - 3, 38) }) do
+			local p = deco({ Name = "Fixture", Size = V(5, 0.4, 2), CFrame = CFrame.new(c), Color = RGB(214, 214, 210), CastShadow = false, Parent = lights })
+			spot(p, Enum.NormalId.Bottom, 1.2, H + 6, 100, false, RGB(255, 246, 232))
+		end
+	end
+
 	function Gen.Lobby(def, parent)
 		local O = def.origin
 		local W, H, D = def.size.X, def.size.Y, def.size.Z
@@ -525,6 +684,8 @@ return function(Config, Locations)
 		board(boards, "pins", CFrame.new(O + V(36, 14, -D / 2 + 1.3)), V(22, 13, 0.4), "MOST PINS", RGB(230, 120, 90))
 		board(boards, "server", CFrame.new(O + V(-W / 2 + 1.3, 10, -14)) * CFrame.Angles(0, math.rad(90), 0), V(24, 12, 0.4), "IN THIS GYM", RGB(150, 200, 150))
 		board(boards, "live", CFrame.new(O + V(-W / 2 + 1.3, 10, -40)) * CFrame.Angles(0, math.rad(90), 0), V(20, 10, 0.4), "LIVE MATCHES", RGB(220, 90, 80))
+
+		lobbyExtras(root, structure, decor, lights, O, W, H, D)
 
 		-- точка появления: смотрит на площадки
 		local spawn = Instance.new("SpawnLocation")

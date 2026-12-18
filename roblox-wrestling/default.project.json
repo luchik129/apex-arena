@@ -138,6 +138,9 @@
       }
     },
     "StarterPlayer": {
+      "$properties": {
+        "EnableMouseLockOption": false
+      },
       "StarterCharacter": {
         "$path": "assets/rigs/Wrestler.rbxmx"
       },

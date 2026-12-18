@@ -49,7 +49,7 @@
 ## Проверка перед коммитом
 ```
 pip install lupa
-python3 tools/test.py          # syntax, server, tut, mp, client, menu — должно быть TOTAL ERRORS: 0
+python3 tools/test.py          # syntax, server, tut, mp, client, menu, push, stamina, walk — TOTAL ERRORS: 0
 rojo build default.project.json -o FolkstyleWrestling.rbxlx
 ```
 Офлайн-тесты не заменяют Studio: физику, рендер, свет и сеть смотри вручную (README → «Что проверить в Studio»).

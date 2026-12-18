@@ -45,17 +45,43 @@ function Controller:SetCharacter(char)
 	self.inSeq, self.frozen, self.shot = false, false, nil
 	if self.hum then
 		local S = Enum.HumanoidStateType
-		for _, st in ipairs({ S.Jumping, S.FallingDown, S.Ragdoll, S.Climbing, S.Swimming, S.Seated, S.Flying, S.PlatformStanding }) do
+		for _, st in ipairs({ S.FallingDown, S.Ragdoll, S.Climbing, S.Swimming, S.Seated, S.Flying, S.PlatformStanding }) do
 			pcall(function()
 				self.hum:SetStateEnabled(st, false)
 			end)
 		end
-		self.hum.AutoRotate = false
+		self.lobbyMode = nil
+		self:SetLobbyMode(not self:Active())
 	end
 	if self.root then
 		local lv = self.root.CFrame.LookVector
 		self.yaw = math.atan2(-lv.X, -lv.Z)
 	end
+end
+
+-- Лобби: обычная ходьба (стандартное управление Roblox), прыжок, корпус сам разворачивается по ходу.
+-- На ковре: скорость и разворот ведёт Controller, прыжка нет.
+function Controller:SetLobbyMode(on)
+	local hum = self.hum
+	if not hum or self.lobbyMode == on then
+		return
+	end
+	self.lobbyMode = on
+	local L = Config.Lobby
+	pcall(function()
+		hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, on)
+	end)
+	hum.UseJumpPower = true
+	if on then
+		hum.WalkSpeed = L.WalkSpeed
+		hum.JumpPower = L.JumpPower
+		hum.AutoRotate = true
+	else
+		hum.JumpPower = 0
+		hum.AutoRotate = false
+		hum:Move(Vector3.zero)
+	end
+	self.vel = Vector3.zero
 end
 
 function Controller:Active()
@@ -289,8 +315,15 @@ end
 
 function Controller:Update(dt)
 	if not self:Active() then
+		if self.hum and self.root and self.root.Parent then
+			self:SetLobbyMode(true)
+			-- бег: Shift на клавиатуре, сильный наклон стика (геймпад и тач отдают модуль хода сами)
+			local L = Config.Lobby
+			self.hum.WalkSpeed = self.input:Sprinting() and L.RunSpeed or L.WalkSpeed
+		end
 		return
 	end
+	self:SetLobbyMode(false)
 	local root, hum = self.root, self.hum
 	if root.Anchored or self.inSeq then
 		self.vel = Vector3.zero
