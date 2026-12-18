@@ -46,6 +46,10 @@ function Tutorial.Install(Match)
 		end
 		self.folder:SetAttribute("TutStep", 0)
 		self:Broadcast({ type = "Tut", step = 0, finished = finished == true })
+		if self.onTutStop then
+			-- мультиплеер: Game вернёт игрока в лобби
+			return self.onTutStop(self, finished == true)
+		end
 		self:NewMatch()
 	end
 

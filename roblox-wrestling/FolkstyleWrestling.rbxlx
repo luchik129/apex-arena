@@ -709,6 +709,7 @@ Config.Scoring = {
 	NearFallMax = 4,
 	FallSeconds = 2, -- обе лопатки прижаты 2 с = туше (fall), схватка окончена
 	TechFall = 15, -- разница 15 очков = техническое преимущество
+	Major = 8, -- победа с разницей 8–14 = major decision
 	ResetDelay = 1.6, -- пауза после остановки до рестарта
 }
 
@@ -767,6 +768,32 @@ Config.Battle = {
 	Exposure = { Sink = 0.26, Bridge = 0.21, HipHeist = 0.24, Passive = 0.06, Criteria = 0.5, Pinned = 0.95 },
 }
 
+-- Ползунок тайминга в позициях (см. Shared/Slider.lua)
+Config.Slider = {
+	Lead = 0.15, -- новая спека начинает действовать через столько секунд (успевает дойти до клиента)
+	Speed = { Leg = 0.78, Front = 0.7, Mat = 0.55, Exposure = 0.92 }, -- проходов в секунду
+	SpeedJitter = 0.12, -- ± случайно при каждой перестановке зон
+	Climax = 0.2, -- +к скорости, когда шкала момента у края (развязка)
+	LastSeconds = 20, -- в последние секунды периода
+	LastSecondsBonus = 0.1,
+	Width = { -- базовая ширина зоны (доля полоски)
+		Leg = { o = 0.17, d = 0.15 },
+		Front = { o = 0.15, d = 0.15 },
+		Mat = { o = 0.16, d = 0.16 },
+		Exposure = { o = 0.14, d = 0.12 },
+	},
+	PerfectFrac = 0.3, -- золотая середина = доля от ширины зоны
+	MinW = 0.05,
+	MaxW = 0.34,
+	Passive = 1.22, -- соперник ничего не держит -> твоя зона шире
+	MissShrink = 0.78, -- промах: твоя зона уже...
+	MissTime = 2.2, -- ...столько секунд
+	Relocate = { 2.0, 3.5 }, -- зоны сами переезжают каждые N проходов
+	PerfectBonus = 1.5, -- PERFECT: эффект приёма сильнее
+	PerfectRefund = 4, -- и возвращает немного выносливости
+	Tutorial = { Width = 1.6, Speed = 0.75 },
+}
+
 -- Камера
 Config.Camera = {
 	ThirdDistance = 7.0,
@@ -812,6 +839,8 @@ Config.Sounds = {
 
 Config.Colors = {
 	Skin = { Color3.fromRGB(234, 192, 160), Color3.fromRGB(198, 145, 105), Color3.fromRGB(141, 95, 66), Color3.fromRGB(92, 62, 45) },
+	Warmup = Color3.fromRGB(52, 56, 66), -- разминочная форма вне ковра
+	WarmupTrim = Color3.fromRGB(180, 180, 186),
 	SingletA = Color3.fromRGB(150, 22, 36), -- бордовый
 	SingletB = Color3.fromRGB(24, 52, 120), -- синий
 	TrimA = Color3.fromRGB(240, 240, 240),
@@ -1083,6 +1112,107 @@ return Context
       </Item>
       <Item class="ModuleScript" referent="7">
         <Properties>
+          <string name="Name">Locations</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Локации. Все стоят в одном месте (place) далеко друг от друга; игрока переносят между ними.
+-- Свет у каждой свой: клиент сам плавно меняет Lighting, когда камера в локации
+-- (свойства Lighting, заданные на клиенте, видны только этому игроку).
+local Locations = {}
+local V = Vector3.new
+local RGB = Color3.fromRGB
+
+Locations.List = {
+	{
+		id = "lobby",
+		title = "FIELDHOUSE",
+		subtitle = "Lobby",
+		origin = V(0, 0, 0),
+		size = V(150, 30, 110), -- ширина, высота, глубина
+		light = { ClockTime = 14, Brightness = 0.7, Ambient = RGB(70, 66, 62), OutdoorAmbient = RGB(80, 76, 72),
+			Exposure = -0.15, Saturation = -0.02, Contrast = 0.04, Tint = RGB(255, 247, 236) },
+	},
+	{
+		id = "practice",
+		title = "WRESTLING ROOM",
+		subtitle = "Practice · vs Bot",
+		origin = V(600, 0, 0),
+		mats = 2,
+		style = {
+			width = 120, depth = 70, height = 18, wall = RGB(150, 146, 138), floor = "mats", pads = RGB(150, 34, 40),
+			bleachers = 0, crowd = 0, banner = "WOLVES WRESTLING ROOM", bannerColor = RGB(30, 30, 34),
+			bannerText = RGB(220, 220, 220), lamps = 4, lampBright = 0.8, spot = false,
+		},
+		light = { ClockTime = 14, Brightness = 0.55, Ambient = RGB(66, 64, 62), OutdoorAmbient = RGB(70, 70, 70),
+			Exposure = -0.2, Saturation = -0.1, Contrast = 0.05, Tint = RGB(250, 250, 255) },
+	},
+	{
+		id = "gym",
+		title = "HIGH SCHOOL GYM",
+		subtitle = "Dual meet",
+		origin = V(1200, 0, 0),
+		mats = 2,
+		style = {
+			width = 120, depth = 110, height = 40, wall = RGB(172, 166, 154), floor = "wood", pads = RGB(38, 56, 92),
+			bleachers = 6, crowd = 0.25, banner = "WOLVES WRESTLING", bannerColor = RGB(110, 32, 42),
+			bannerText = RGB(226, 190, 90), lamps = 15, lampBright = 0.85, spot = false,
+		},
+		light = { ClockTime = 13, Brightness = 0.6, Ambient = RGB(64, 62, 60), OutdoorAmbient = RGB(72, 70, 68),
+			Exposure = -0.25, Saturation = -0.08, Contrast = 0.04, Tint = RGB(255, 250, 244) },
+	},
+	{
+		id = "district",
+		title = "DISTRICT TOURNAMENT",
+		subtitle = "Ranked · Conference+",
+		origin = V(1800, 0, 0),
+		mats = 2,
+		style = {
+			width = 150, depth = 130, height = 46, wall = RGB(120, 124, 132), floor = "wood", pads = RGB(30, 34, 40),
+			bleachers = 9, crowd = 0.55, banner = "DISTRICT 7 CHAMPIONSHIPS", bannerColor = RGB(24, 44, 92),
+			bannerText = RGB(236, 236, 236), lamps = 15, lampBright = 0.95, spot = false, flags = true,
+		},
+		light = { ClockTime = 13, Brightness = 0.55, Ambient = RGB(60, 60, 64), OutdoorAmbient = RGB(66, 66, 70),
+			Exposure = -0.2, Saturation = -0.03, Contrast = 0.06, Tint = RGB(250, 250, 255) },
+	},
+	{
+		id = "state",
+		title = "STATE FINALS",
+		subtitle = "Ranked · Regional+",
+		origin = V(2400, 0, 0),
+		mats = 1,
+		style = {
+			width = 170, depth = 150, height = 56, wall = RGB(40, 42, 48), floor = "dark", pads = RGB(20, 22, 26),
+			bleachers = 12, crowd = 0.8, banner = "STATE CHAMPIONSHIPS · FINALS", bannerColor = RGB(16, 16, 20),
+			bannerText = RGB(226, 196, 110), lamps = 0, lampBright = 0, spot = true, flags = true,
+		},
+		-- тёмный зал, свет только на ковре (прожекторы мягкие — не слепят)
+		light = { ClockTime = 0, Brightness = 0, Ambient = RGB(36, 36, 42), OutdoorAmbient = RGB(30, 30, 36),
+			Exposure = 0.1, Saturation = 0.02, Contrast = 0.1, Tint = RGB(255, 250, 240) },
+	},
+}
+
+Locations.ById = {}
+for _, l in ipairs(Locations.List) do
+	Locations.ById[l.id] = l
+end
+
+-- В какой локации точка (по прямоугольнику вокруг origin)
+function Locations.At(pos)
+	for _, l in ipairs(Locations.List) do
+		local s = l.style and V(l.style.width, l.style.height, l.style.depth) or l.size
+		local d = pos - l.origin
+		if math.abs(d.X) <= s.X / 2 + 6 and math.abs(d.Z) <= s.Z / 2 + 6 and d.Y > -20 and d.Y < s.Y + 30 then
+			return l
+		end
+	end
+	return nil
+end
+
+return Locations
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
           <string name="Name">Moves</string>
           <string name="Source"><![CDATA[--!nonstrict
 -- Тайминги приёмов. Сервер решает исход по этим числам, клиент по ним же анимирует.
@@ -1220,7 +1350,7 @@ return Moves
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="8">
+      <Item class="ModuleScript" referent="9">
         <Properties>
           <string name="Name">Net</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -1257,7 +1387,7 @@ return Net
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="9">
+      <Item class="ModuleScript" referent="10">
         <Properties>
           <string name="Name">Pose</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -1474,7 +1604,78 @@ return Pose
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="11">
+        <Properties>
+          <string name="Name">Ranks</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Рейтинг (Эло) и ранги в стиле школьной борьбы США.
+-- Старт 1000. Первые матчи (калибровка) двигают рейтинг сильнее, потом спокойнее.
+-- Победа туше / тех. фоллом весит чуть больше, чем по очкам.
+local Ranks = {}
+
+Ranks.Start = 1000
+Ranks.Placement = 10 -- столько первых рейтинговых матчей — «калибровка» (K больше)
+Ranks.KPlacement = 40
+Ranks.K = 28
+Ranks.DominantBonus = 1.15 -- туше / тех. фолл / крупная победа
+
+Ranks.Tiers = {
+	{ min = -math.huge, name = "JV", color = Color3.fromRGB(150, 120, 96) },
+	{ min = 900, name = "VARSITY", color = Color3.fromRGB(176, 182, 190) },
+	{ min = 1100, name = "CONFERENCE", color = Color3.fromRGB(110, 170, 220) },
+	{ min = 1300, name = "DISTRICT", color = Color3.fromRGB(96, 190, 140) },
+	{ min = 1500, name = "REGIONAL", color = Color3.fromRGB(226, 180, 80) },
+	{ min = 1700, name = "STATE PLACER", color = Color3.fromRGB(230, 120, 90) },
+	{ min = 1900, name = "STATE CHAMP", color = Color3.fromRGB(240, 210, 110) },
+}
+
+function Ranks.Tier(rating)
+	rating = rating or Ranks.Start
+	local idx = 1
+	for i, t in ipairs(Ranks.Tiers) do
+		if rating >= t.min then
+			idx = i
+		end
+	end
+	return Ranks.Tiers[idx], idx, Ranks.Tiers[idx + 1]
+end
+
+-- Ожидаемый результат A против B
+function Ranks.Expected(ra, rb)
+	return 1 / (1 + 10 ^ ((rb - ra) / 400))
+end
+
+-- Изменение рейтинга обоих. how — "FALL", "TECH FALL", "MAJOR", "DECISION", "FORFEIT"
+function Ranks.Delta(winR, loseR, winMatches, loseMatches, how)
+	local e = Ranks.Expected(winR, loseR)
+	local kw = (winMatches or 99) < Ranks.Placement and Ranks.KPlacement or Ranks.K
+	local kl = (loseMatches or 99) < Ranks.Placement and Ranks.KPlacement or Ranks.K
+	local mult = (how == "FALL" or how == "TECH FALL" or how == "MAJOR") and Ranks.DominantBonus or 1
+	local up = math.max(1, math.floor(kw * (1 - e) * mult + 0.5))
+	local down = math.max(1, math.floor(kl * (1 - e) * mult + 0.5))
+	return up, -down
+end
+
+-- В каком зале рейтинговый матч: чем выше уровень, тем серьёзнее арена
+function Ranks.Venue(avgRating)
+	if avgRating >= 1500 then
+		return "state"
+	elseif avgRating >= 1100 then
+		return "district"
+	end
+	return "gym"
+end
+
+function Ranks.Label(rating)
+	local t = Ranks.Tier(rating)
+	return t.name .. " · " .. tostring(math.floor(rating + 0.5))
+end
+
+return Ranks
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="12">
         <Properties>
           <string name="Name">Rig</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -1745,7 +1946,163 @@ return Rig
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="11">
+      <Item class="ModuleScript" referent="13">
+        <Properties>
+          <string name="Name">Slider</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Ползунок тайминга в позициях (нога, захват головы, партер, спина).
+--
+-- По полоске ходит бегунок «туда-обратно». На полоске две зоны: зона верхнего/атакующего (o)
+-- и зона нижнего/защитника (d). Тап своего приёма, пока бегунок в твоей зоне, — приём проходит;
+-- в узкой золотой середине зоны — PERFECT (сильнее и дешевле). Мимо — промах, и твоя зона на пару
+-- секунд сужается (против спама).
+--
+-- Всё подстраивается под ситуацию (сервер пересчитывает и рассылает «спеку»):
+--  * ширина твоей зоны растёт, когда соперник выдохся, и падает, когда выдохся ты
+--    (как в грэпплинге UFC: уставшему труднее защищаться);
+--  * кто ведёт по шкале момента — тому зона чуть шире (инерция позиции);
+--  * если соперник ничего не держит (пассивен) — твоя зона шире, если держит контр-хват — уже;
+--  * скорость бегунка своя у каждой позиции (партер — спокойнее, спина — судорожно), растёт
+--    в развязке (шкала у края) и в конце периода;
+--  * зоны прыгают на новое место после каждой попытки и сами по себе каждые 2–3,5 прохода
+--    (как skill check в Dead by Daylight — не выучить наизусть);
+--  * усталость даёт «дрожь» бегунка.
+--
+-- Синхронизация: бегунок — детерминированная функция серверного времени и спеки, поэтому клиент
+-- рисует ровно то, что сервер засчитает (нажатие приходит с меткой времени). Новая спека начинает
+-- действовать через Lead секунд после отправки — успевает дойти до клиента.
+local Slider = {}
+
+local FIELDS = { "f", "p", "v", "wb", "oc", "ow", "op", "dc", "dw", "dp" }
+
+-- Фаза бегунка (в «проходах»: 0..1 — слева направо, 1..2 — обратно)
+function Slider.Phase(spec, t)
+	local dt = t - spec.f
+	return spec.p + dt * spec.v + (spec.wb or 0) * math.sin(dt * 5.3) * 0.5 + (spec.wb or 0) * math.sin(dt * 11.9) * 0.25
+end
+
+-- Положение бегунка 0..1 (у краёв чуть замедляется — как живое качание)
+function Slider.Pos(spec, t)
+	local u = Slider.Phase(spec, t) % 2
+	local tri = (u < 1) and u or (2 - u)
+	return tri * 0.55 + 0.45 * (1 - math.cos(math.pi * tri)) * 0.5
+end
+
+-- Направление движения: +1 вправо, -1 влево
+function Slider.Dir(spec, t)
+	local u = Slider.Phase(spec, t) % 2
+	return (u < 1) and 1 or -1
+end
+
+-- Попадание роли в свою зону: "perfect" | "good" | nil
+function Slider.Hit(spec, t, role)
+	if not spec then
+		return nil
+	end
+	local x = Slider.Pos(spec, t)
+	local c, w, pw
+	if role == "o" then
+		c, w, pw = spec.oc, spec.ow, spec.op
+	else
+		c, w, pw = spec.dc, spec.dw, spec.dp
+	end
+	local d = math.abs(x - c)
+	if d <= pw * 0.5 then
+		return "perfect"
+	elseif d <= w * 0.5 then
+		return "good"
+	end
+	return nil
+end
+
+-- «Наклон» -1..1: +1 — бегунок в зоне o, -1 — в зоне d (для качания корпусов и бота)
+function Slider.Lean(spec, t)
+	if not spec then
+		return 0
+	end
+	local x = Slider.Pos(spec, t)
+	local function near(c, w)
+		local d = math.abs(x - c) / math.max(w * 0.5, 0.01)
+		return math.clamp(1.6 - d, 0, 1)
+	end
+	return near(spec.oc, spec.ow) - near(spec.dc, spec.dw)
+end
+
+-- Через сколько секунд бегунок войдёт в зону роли (для бота; nil — не скоро)
+function Slider.TimeToZone(spec, t, role, horizon)
+	horizon = horizon or 1.2
+	local step = 0.02
+	local tt = 0
+	while tt <= horizon do
+		if Slider.Hit(spec, t + tt, role) then
+			return tt
+		end
+		tt = tt + step
+	end
+	return nil
+end
+
+function Slider.Pack(spec)
+	local out = {}
+	for i, k in ipairs(FIELDS) do
+		local v = spec[k] or 0
+		out[i] = (k == "f") and string.format("%.3f", v) or string.format("%.4f", v)
+	end
+	return table.concat(out, ",")
+end
+
+function Slider.Unpack(s)
+	if type(s) ~= "string" or s == "" then
+		return nil
+	end
+	local spec, i = {}, 0
+	for num in string.gmatch(s, "[^,]+") do
+		i = i + 1
+		local k = FIELDS[i]
+		if not k then
+			break
+		end
+		spec[k] = tonumber(num) or 0
+	end
+	if i < #FIELDS then
+		return nil
+	end
+	return spec
+end
+
+-- Какая спека действует в момент t (новая начинает работать с f)
+function Slider.At(cur, prev, t)
+	if cur and prev and t < cur.f then
+		return prev
+	end
+	return cur
+end
+
+-- Клиент: спека из атрибута папки матча (с памятью о предыдущей — она действует до f новой)
+local cache = setmetatable({}, { __mode = "k" })
+function Slider.FromFolder(folder, t)
+	if not folder then
+		return nil
+	end
+	local str = folder:GetAttribute("Slider") or ""
+	local c = cache[folder]
+	if not c then
+		c = {}
+		cache[folder] = c
+	end
+	if str ~= c.s then
+		c.prev = c.cur
+		c.cur = Slider.Unpack(str)
+		c.s = str
+	end
+	return Slider.At(c.cur, c.prev, t)
+end
+
+return Slider
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="14">
         <Properties>
           <string name="Name">Stances</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -2138,7 +2495,7 @@ return Stances
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="12">
+      <Item class="ModuleScript" referent="15">
         <Properties>
           <string name="Name">TutorialSteps</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -2154,7 +2511,7 @@ local Steps = {
 	{ id = "shoot", where = "Neutral", slot = "S",
 		title = "SHOOT!", text = "Holding his neck, press {S} — you drop down into a HIGH CROTCH." },
 	{ id = "drive", where = "Leg", slot = "S",
-		title = "FINISH THE TAKEDOWN", text = "HOLD {S} to drive through. Tap {A} when the bar is GREEN." },
+		title = "FINISH THE TAKEDOWN", text = "HOLD {S} to drive. Tap {A} when the white marker slides into your GREEN zone (gold = PERFECT)." },
 	{ id = "ride", where = "Top", slot = "A",
 		title = "YOU'RE ON TOP", text = "HOLD {S} to ride. Tap {A} to break him down flat." },
 	{ id = "turn", where = "Top", slot = "A",
@@ -2175,25 +2532,26 @@ return Steps
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="13">
+  <Item class="ServerScriptService" referent="16">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="14">
+    <Item class="Folder" referent="17">
       <Properties>
         <string name="Name">Server</string>
       </Properties>
-      <Item class="ModuleScript" referent="15">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Arena</string>
           <string name="Source"><![CDATA[--!nonstrict
--- Школьный спортзал и ковры. Строится кодом, но с упором на естественность, а не на детали:
--- матовые материалы, тёплый свет сверху с мягкими тенями, деревянные трибуны, маты на стенах,
--- фермы под потолком. Никакого неона и «светящихся» поверхностей.
+-- Локации (зал для тренировок, школьный зал, районный турнир, финал штата) и лобби. Строятся кодом,
+-- с упором на естественность: матовые материалы, мягкий свет сверху, деревянные трибуны
+-- со зрителями, маты на стенах. Никакого неона и «светящихся» поверхностей.
 --
--- Свои модели (например, трибуны/зал из Creator Store): положи в Workspace модель или папку
--- с именем "GymDecor" — тогда стены, трибуны и потолок отсюда строиться не будут, останутся
--- только пол и ковры (ковры должны оставаться нашими: на них завязана разметка и логика).
+-- Свои модели (например, зал из Creator Store): положи в Workspace папку "Decor_<id локации>"
+-- (Decor_gym, Decor_district, Decor_state, Decor_practice) — тогда стены, трибуны и свет этой
+-- локации строиться не будут, останутся пол и ковры (на коврах завязана разметка и логика).
+-- Координаты локаций — в Shared/Locations.lua.
 local Lighting = game:GetService("Lighting")
 
 local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"))
@@ -2331,77 +2689,82 @@ local function buildMat(parent, center, index, schoolName, matColor, accent)
 	return CFrame.new(c + V(0, topY, 0))
 end
 
-local function buildRoom(folder, width, depth, h)
-	-- стены: светлый крашеный блок + маты по низу
-	local wallColor = RGB(172, 166, 154) -- приглушённый крашеный блок: светлые стены слепили
-	local wallMat = Enum.Material.Concrete
-	local walls = {
-		{ "WallN", V(width, h, 2), CFrame.new(0, h / 2, -depth / 2) },
-		{ "WallS", V(width, h, 2), CFrame.new(0, h / 2, depth / 2) },
-		{ "WallW", V(2, h, depth), CFrame.new(-width / 2, h / 2, 0) },
-		{ "WallE", V(2, h, depth), CFrame.new(width / 2, h / 2, 0) },
-	}
-	for _, w in ipairs(walls) do
-		part({ Name = w[1], Size = w[2], CFrame = w[3], Color = wallColor, Material = wallMat, Parent = folder })
-	end
-	-- маты на стенах (синие, до 7 студов)
-	local padCol = RGB(38, 56, 92)
-	part({ Name = "PadN", Size = V(width - 4, 7, 0.5), CFrame = CFrame.new(0, 3.5, -depth / 2 + 1.25), Color = padCol, Material = PAD, Parent = folder })
-	part({ Name = "PadW", Size = V(0.5, 7, depth - 4), CFrame = CFrame.new(-width / 2 + 1.25, 3.5, 0), Color = padCol, Material = PAD, Parent = folder })
-	part({ Name = "PadE", Size = V(0.5, 7, depth - 4), CFrame = CFrame.new(width / 2 - 1.25, 3.5, 0), Color = padCol, Material = PAD, Parent = folder })
-	-- полоса школьного цвета над матами
-	part({ Name = "StripeN", Size = V(width - 4, 1.2, 0.3), CFrame = CFrame.new(0, 8.4, -depth / 2 + 1.1), Color = RGB(110, 32, 42), Material = wallMat, Parent = folder })
+------------------------------------------------------------------------------------------
+-- Зал (локация): стены, пол, маты на стенах, трибуны со зрителями, свет
+------------------------------------------------------------------------------------------
+local SCHOOLS = {
+	{ "WOLVES", RGB(104, 30, 40), RGB(226, 190, 90) },
+	{ "TIGERS", RGB(30, 44, 88), RGB(220, 140, 50) },
+	{ "EAGLES", RGB(30, 72, 48), RGB(225, 225, 220) },
+	{ "RAMS", RGB(46, 46, 50), RGB(200, 60, 50) },
+	{ "BULLDOGS", RGB(90, 30, 90), RGB(230, 230, 230) },
+	{ "HAWKS", RGB(150, 70, 20), RGB(30, 30, 30) },
+}
+Arena.Schools = SCHOOLS
 
-	-- потолок и фермы
-	part({ Name = "Ceiling", Size = V(width, 1, depth), CFrame = CFrame.new(0, h + 0.5, 0), Color = RGB(58, 58, 62), Material = Enum.Material.Concrete, Parent = folder })
-	local trussCol = RGB(70, 72, 78)
-	for i = -2, 2 do
-		local z = i * (depth / 5)
-		part({ Name = "Truss", Size = V(width, 1.2, 0.6), CFrame = CFrame.new(0, h - 2.5, z), Color = trussCol, Material = Enum.Material.Metal, CastShadow = false, Parent = folder })
-		part({ Name = "TrussTop", Size = V(width, 0.5, 0.6), CFrame = CFrame.new(0, h - 0.4, z), Color = trussCol, Material = Enum.Material.Metal, CastShadow = false, Parent = folder })
-	end
+-- рубашки болельщиков: школьные цвета + нейтральные
+local CROWD_COLORS = {
+	RGB(104, 30, 40), RGB(30, 44, 88), RGB(30, 72, 48), RGB(150, 150, 154), RGB(60, 60, 64),
+	RGB(200, 196, 186), RGB(150, 70, 20), RGB(226, 190, 90), RGB(90, 30, 90), RGB(40, 90, 130),
+}
 
-	-- баннер школы (ткань)
-	local banner = part({
-		Name = "Banner",
-		Size = V(34, 6, 0.15),
-		CFrame = CFrame.new(0, 20, -depth / 2 + 1.1),
-		Color = RGB(110, 32, 42),
-		Material = Enum.Material.Fabric,
-		Parent = folder,
-	})
-	label(banner, Enum.NormalId.Back, "WOLVES WRESTLING", RGB(226, 190, 90))
-	label(banner, Enum.NormalId.Front, "WOLVES WRESTLING", RGB(226, 190, 90))
+local function crowdPerson(folder, cf)
+	local shirt = CROWD_COLORS[math.random(#CROWD_COLORS)]
+	local skin = Config.Colors.Skin[math.random(#Config.Colors.Skin)]
+	part({ Name = "Fan", Size = V(1.5, 1.7, 0.9), CFrame = cf * CFrame.new(0, 0.85, 0), Color = shirt,
+		Material = Enum.Material.Fabric, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Parent = folder })
+	part({ Name = "FanHead", Size = V(0.9, 0.95, 0.9), CFrame = cf * CFrame.new(0, 2.2, 0), Color = skin,
+		Material = Enum.Material.SmoothPlastic, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Parent = folder })
+end
 
-	-- деревянные трибуны вдоль южной стены: подступенок + сиденье
-	local rows = 6
+-- ряд трибун вдоль оси X (sideSign: +1 — южная стена, -1 — северная)
+local function bleacherBlock(folder, O, length, rows, zEdge, sideSign, crowd, budget, rotY)
+	local rot = CFrame.Angles(0, rotY or 0, 0)
 	for row = 0, rows - 1 do
 		local y = 1.4 * (row + 1)
-		local z = depth / 2 - 26 + row * 3.2
+		local z = zEdge + sideSign * row * 3.2
 		part({
-			Name = "Riser" .. row,
-			Size = V(width - 24, y - 0.3, 3.2),
-			CFrame = CFrame.new(0, (y - 0.3) / 2, z),
+			Name = "Riser",
+			Size = V(length, y - 0.3, 3.2),
+			CFrame = CFrame.new(O) * rot * CFrame.new(0, (y - 0.3) / 2, z),
 			Color = RGB(52, 52, 56),
 			Material = Enum.Material.Metal,
 			Parent = folder,
 		})
 		part({
-			Name = "Seat" .. row,
-			Size = V(width - 24, 0.3, 1.4),
-			CFrame = CFrame.new(0, y - 0.15, z - 0.8),
+			Name = "Seat",
+			Size = V(length, 0.3, 1.4),
+			CFrame = CFrame.new(O) * rot * CFrame.new(0, y - 0.15, z - sideSign * 0.8),
 			Color = RGB(184, 140, 92),
 			Material = Enum.Material.WoodPlanks,
 			Parent = folder,
 		})
+		if crowd > 0 then
+			local n = math.floor(length / 2.4)
+			for k = 0, n - 1 do
+				if budget.left > 0 and math.random() < crowd then
+					budget.left = budget.left - 1
+					local x = -length / 2 + 1.2 + k * 2.4 + (math.random() - 0.5) * 0.4
+					local cf = CFrame.new(O) * rot * CFrame.new(x, y, z - sideSign * 0.5)
+						* CFrame.Angles(0, (sideSign > 0) and 0 or math.pi, 0)
+					crowdPerson(folder, cf)
+				end
+			end
+		end
 	end
 end
 
-local function buildLights(folder, width, depth, h)
-	-- светильники «хай-бэй»: тёмный корпус, небольшой рассеиватель, свет вниз с тенями
-	for i = -2, 2 do
-		for j = -1, 1 do
-			local pos = V(i * (width / 5), h - 4, j * 30 - 6)
+local function hiBayLights(folder, O, width, depth, h, count, bright)
+	if count <= 0 then
+		return
+	end
+	local cols = (count >= 15) and 5 or 2
+	local rowsN = math.max(1, math.floor(count / cols))
+	for i = 1, cols do
+		for j = 1, rowsN do
+			local x = (i - (cols + 1) / 2) * (width / (cols + 0.5))
+			local z = (j - (rowsN + 1) / 2) * (depth / (rowsN + 1.2)) - 6
+			local pos = O + V(x, h - 4, z)
 			part({
 				Name = "LampHousing",
 				Shape = Enum.PartType.Cylinder,
@@ -2426,18 +2789,368 @@ local function buildLights(folder, width, depth, h)
 			})
 			local l = Instance.new("SpotLight")
 			l.Face = Enum.NormalId.Left -- у цилиндра «на боку» левая грань смотрит вниз
-			l.Brightness = 0.85
-			l.Range = 46
+			l.Brightness = bright
+			l.Range = math.max(36, h + 8)
 			l.Angle = 95
-			l.Shadows = (j == 0) -- тени только от ламп над коврами (дёшево для телефона)
+			l.Shadows = (j == math.ceil(rowsN / 2)) -- тени только от средних ламп (дёшево для телефона)
 			l.Color = RGB(255, 241, 220)
 			l.Parent = diffuser
 		end
 	end
 end
 
-local function setupLighting()
-	-- спокойный ровный свет зала: без bloom, без бликов, экспозиция чуть ниже нейтральной
+-- низкий потолок с панелями (зал для тренировок)
+local function panelLights(folder, O, width, depth, h, count, bright)
+	for i = 1, count do
+		local x = (i - (count + 1) / 2) * (width / (count + 0.6))
+		for _, z in ipairs({ -depth * 0.22, depth * 0.22 }) do
+			local p = part({
+				Name = "Panel",
+				Size = V(8, 0.2, 3),
+				CFrame = CFrame.new(O + V(x, h - 0.15, z)),
+				Color = RGB(200, 200, 196),
+				Material = Enum.Material.SmoothPlastic,
+				CanCollide = false,
+				CastShadow = false,
+				Parent = folder,
+			})
+			local l = Instance.new("SpotLight")
+			l.Face = Enum.NormalId.Bottom
+			l.Brightness = bright
+			l.Range = h + 10
+			l.Angle = 110
+			l.Shadows = (i == math.ceil(count / 2))
+			l.Color = RGB(244, 246, 255)
+			l.Parent = p
+		end
+	end
+end
+
+-- прожекторы на ковёр (финал штата): мягкие, широкие — ковёр в свете, трибуны в полутьме
+local function arenaSpots(folder, O, matCF, h)
+	local c = matCF.Position
+	for k = 0, 3 do
+		local a = k * math.pi / 2 + math.pi / 4
+		local pos = O + V(math.cos(a) * 26, h - 6, math.sin(a) * 26) + V(c.X - O.X, 0, c.Z - O.Z)
+		local p = part({
+			Name = "Spot",
+			Size = V(1.6, 1.6, 2.4),
+			CFrame = CFrame.lookAt(pos, c),
+			Color = RGB(40, 40, 44),
+			Material = Enum.Material.Metal,
+			CanCollide = false,
+			CastShadow = false,
+			Parent = folder,
+		})
+		local l = Instance.new("SpotLight")
+		l.Face = Enum.NormalId.Front
+		l.Brightness = 1.5
+		l.Range = 75
+		l.Angle = 32
+		l.Shadows = (k == 0)
+		l.Color = RGB(255, 246, 230)
+		l.Parent = p
+	end
+	-- слабый общий свет над трибунами, чтобы было видно зрителей
+	for k = -1, 1, 2 do
+		local p = part({ Name = "HouseLight", Size = V(2, 0.4, 2), CFrame = CFrame.new(O + V(0, h - 2, k * 40)),
+			Color = RGB(60, 60, 64), CanCollide = false, CastShadow = false, Parent = folder })
+		local l = Instance.new("PointLight")
+		l.Brightness = 0.5
+		l.Range = 60
+		l.Color = RGB(210, 200, 190)
+		l.Parent = p
+	end
+end
+
+-- подвесное табло над ковром (финал) — четыре стороны с названием турнира
+local function centerHung(folder, O, h, text, col, txtCol)
+	local box = part({ Name = "CenterHung", Size = V(14, 6, 14), CFrame = CFrame.new(O + V(0, h - 12, 0)),
+		Color = col, Material = Enum.Material.Metal, CanCollide = false, CastShadow = false, Parent = folder })
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right }) do
+		label(box, face, text, txtCol)
+	end
+	part({ Name = "Cable", Size = V(0.2, 10, 0.2), CFrame = CFrame.new(O + V(0, h - 4, 0)), Color = RGB(30, 30, 30),
+		CanCollide = false, CastShadow = false, Parent = folder })
+end
+
+-- Построить локацию-зал. Возвращает { mats = {CFrame...}, spectator = CFrame }
+function Arena.BuildLocation(def)
+	local s = def.style
+	local O = def.origin
+	local folder = Instance.new("Folder")
+	folder.Name = "Loc_" .. def.id
+	folder.Parent = workspace
+	local W, D, H = s.width, s.depth, s.height
+
+	-- пол
+	local floorCol, floorMat = RGB(198, 160, 112), Enum.Material.WoodPlanks
+	if s.floor == "mats" then
+		floorCol, floorMat = s.pads, VINYL
+	elseif s.floor == "dark" then
+		floorCol, floorMat = RGB(34, 34, 38), Enum.Material.Concrete
+	end
+	part({ Name = "Floor", Size = V(W, 2, D), CFrame = CFrame.new(O + V(0, -1, 0)), Color = floorCol, Material = floorMat, Parent = folder })
+
+	local custom = workspace:FindFirstChild("Decor_" .. def.id)
+	if not custom then
+		-- стены и потолок
+		local wallMat = Enum.Material.Concrete
+		for _, w in ipairs({
+			{ V(W, H, 2), V(0, H / 2, -D / 2) }, { V(W, H, 2), V(0, H / 2, D / 2) },
+			{ V(2, H, D), V(-W / 2, H / 2, 0) }, { V(2, H, D), V(W / 2, H / 2, 0) },
+		}) do
+			part({ Name = "Wall", Size = w[1], CFrame = CFrame.new(O + w[2]), Color = s.wall, Material = wallMat, Parent = folder })
+		end
+		part({ Name = "Ceiling", Size = V(W, 1, D), CFrame = CFrame.new(O + V(0, H + 0.5, 0)),
+			Color = (s.floor == "dark") and RGB(20, 20, 24) or RGB(58, 58, 62), Material = Enum.Material.Concrete, Parent = folder })
+		-- маты на стенах
+		local padH = (s.floor == "mats") and 6 or 7
+		part({ Name = "PadN", Size = V(W - 4, padH, 0.5), CFrame = CFrame.new(O + V(0, padH / 2, -D / 2 + 1.25)), Color = s.pads, Material = PAD, Parent = folder })
+		part({ Name = "PadW", Size = V(0.5, padH, D - 4), CFrame = CFrame.new(O + V(-W / 2 + 1.25, padH / 2, 0)), Color = s.pads, Material = PAD, Parent = folder })
+		part({ Name = "PadE", Size = V(0.5, padH, D - 4), CFrame = CFrame.new(O + V(W / 2 - 1.25, padH / 2, 0)), Color = s.pads, Material = PAD, Parent = folder })
+		if s.floor == "mats" then
+			part({ Name = "PadS", Size = V(W - 4, padH, 0.5), CFrame = CFrame.new(O + V(0, padH / 2, D / 2 - 1.25)), Color = s.pads, Material = PAD, Parent = folder })
+		end
+
+		-- фермы под потолком (высокие залы)
+		if H > 24 then
+			local trussCol = (s.floor == "dark") and RGB(30, 30, 34) or RGB(70, 72, 78)
+			for i = -2, 2 do
+				local z = i * (D / 5)
+				part({ Name = "Truss", Size = V(W, 1.2, 0.6), CFrame = CFrame.new(O + V(0, H - 2.5, z)), Color = trussCol, Material = Enum.Material.Metal, CastShadow = false, Parent = folder })
+			end
+		end
+
+		-- баннер / надпись турнира
+		if s.banner and not s.spot then
+			local banner = part({ Name = "Banner", Size = V(math.min(46, W * 0.4), 6, 0.15),
+				CFrame = CFrame.new(O + V(0, math.min(H - 6, 20), -D / 2 + 1.1)), Color = s.bannerColor, Material = Enum.Material.Fabric, Parent = folder })
+			label(banner, Enum.NormalId.Back, s.banner, s.bannerText)
+			label(banner, Enum.NormalId.Front, s.banner, s.bannerText)
+		end
+		-- флаги школ по стенам
+		if s.flags then
+			for i, sch in ipairs(SCHOOLS) do
+				local x = (i - (#SCHOOLS + 1) / 2) * (W / (#SCHOOLS + 1))
+				local fl = part({ Name = "Flag", Size = V(6, 9, 0.12), CFrame = CFrame.new(O + V(x, H - 12, D / 2 - 1.2)),
+					Color = sch[2], Material = Enum.Material.Fabric, CastShadow = false, Parent = folder })
+				label(fl, Enum.NormalId.Front, sch[1], sch[3])
+				label(fl, Enum.NormalId.Back, sch[1], sch[3])
+			end
+		end
+
+		-- трибуны со зрителями
+		local budget = { left = math.floor(320 * (s.crowd or 0) + 0.5) }
+		if s.bleachers > 0 then
+			local rows = s.bleachers
+			bleacherBlock(folder, O, W - 24, rows, D / 2 - 6 - (rows - 1) * 3.2, 1, s.crowd or 0, budget)
+			if s.spot or (s.crowd or 0) >= 0.5 then
+				-- большие залы: трибуны и с северной стороны
+				bleacherBlock(folder, O, W - 24, math.max(3, rows - 3), -D / 2 + 6 + (math.max(3, rows - 3) - 1) * 3.2, -1, s.crowd or 0, budget)
+			end
+		end
+
+		-- свет
+		if s.floor == "mats" then
+			panelLights(folder, O, W, D, H, s.lamps, s.lampBright)
+		else
+			hiBayLights(folder, O, W, D, H, s.lamps, s.lampBright)
+		end
+	end
+
+	-- ковры
+	local mats = {}
+	local spacing = Config.Mat.Size + 8
+	local n = def.mats or 1
+	local startX = -spacing * (n - 1) / 2
+	local zMat = (n > 1 or not s.spot) and -4 or 0
+	for i = 1, n do
+		local sch = SCHOOLS[((def.schoolOffset or 0) + i - 1) % #SCHOOLS + 1]
+		local center = O + V(startX + (i - 1) * spacing, 0, zMat)
+		mats[i] = buildMat(folder, center, i, sch[1], sch[2], sch[3])
+	end
+	if s.spot and not custom then
+		arenaSpots(folder, O, mats[1], H)
+		centerHung(folder, mats[1].Position - V(0, mats[1].Position.Y, 0), H, s.banner or "", s.bannerColor, s.bannerText)
+	end
+
+	-- зрители появляются на верхнем ряду южных трибун (или у стены, если трибун нет)
+	local specCF
+	if s.bleachers > 0 then
+		local topY = 1.4 * s.bleachers
+		specCF = CFrame.lookAt(O + V(0, topY + 3, D / 2 - 8), O + V(0, 2, 0))
+	else
+		specCF = CFrame.lookAt(O + V(0, 3, D / 2 - 8), O + V(0, 2, 0))
+	end
+	return { mats = mats, spectator = specCF, folder = folder }
+end
+
+------------------------------------------------------------------------------------------
+-- Лобби: холл со шкафчиками, витриной кубков, тремя «площадками» режимов и досками рекордов
+------------------------------------------------------------------------------------------
+local function board(folder, cf, size, title, accent)
+	local p = part({ Name = "Board_" .. title, Size = size, CFrame = cf, Color = RGB(22, 24, 30), Material = Enum.Material.SmoothPlastic, Parent = folder })
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = Enum.NormalId.Front
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 24
+	sg.LightInfluence = 0.4
+	sg.Parent = p
+	local t = Instance.new("TextLabel")
+	t.Name = "Title"
+	t.BackgroundColor3 = accent
+	t.BorderSizePixel = 0
+	t.Size = UDim2.new(1, 0, 0.13, 0)
+	t.Font = Enum.Font.GothamBlack
+	t.TextScaled = true
+	t.TextColor3 = RGB(20, 20, 24)
+	t.Text = title
+	t.Parent = sg
+	local list = Instance.new("Frame")
+	list.Name = "List"
+	list.BackgroundTransparency = 1
+	list.Position = UDim2.new(0.04, 0, 0.16, 0)
+	list.Size = UDim2.new(0.92, 0, 0.82, 0)
+	list.Parent = sg
+	for i = 1, 10 do
+		local row = Instance.new("TextLabel")
+		row.Name = "Row" .. i
+		row.BackgroundTransparency = 1
+		row.Position = UDim2.new(0, 0, (i - 1) / 10, 0)
+		row.Size = UDim2.new(1, 0, 0.1, -2)
+		row.Font = (i <= 3) and Enum.Font.GothamBlack or Enum.Font.GothamBold
+		row.TextScaled = true
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		row.TextColor3 = (i == 1) and RGB(240, 210, 110) or ((i <= 3) and RGB(225, 225, 230) or RGB(180, 180, 186))
+		row.Text = ""
+		row.Parent = list
+	end
+	return sg
+end
+
+local function pad(folder, center, color, title, sub)
+	local base = part({ Name = "PadBase", Shape = Enum.PartType.Cylinder, Size = V(0.4, 11, 11),
+		CFrame = CFrame.new(center + V(0, 0.2, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = RGB(40, 40, 46),
+		Material = Enum.Material.SmoothPlastic, Parent = folder })
+	local ring = part({ Name = "PadRing", Shape = Enum.PartType.Cylinder, Size = V(0.42, 9.6, 9.6),
+		CFrame = CFrame.new(center + V(0, 0.21, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = color,
+		Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+	local inner = part({ Name = "PadInner", Shape = Enum.PartType.Cylinder, Size = V(0.44, 8.4, 8.4),
+		CFrame = CFrame.new(center + V(0, 0.22, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = RGB(46, 46, 52),
+		Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+	-- зона касания (невидимая, чуть выше пола)
+	local touch = part({ Name = "PadTouch", Size = V(8, 3, 8), CFrame = CFrame.new(center + V(0, 1.6, 0)),
+		Transparency = 1, CanCollide = false, CanTouch = true, CanQuery = false, Parent = folder })
+	-- вывеска над площадкой
+	local sign = part({ Name = "PadSign", Size = V(10, 3, 0.3), CFrame = CFrame.new(center + V(0, 9, -5.5)),
+		Color = RGB(22, 24, 30), Material = Enum.Material.SmoothPlastic, Parent = folder })
+	label(sign, Enum.NormalId.Front, title, color, Enum.Font.GothamBlack)
+	local subSign = part({ Name = "PadSub", Size = V(10, 1.1, 0.3), CFrame = CFrame.new(center + V(0, 6.9, -5.5)),
+		Transparency = 1, CanCollide = false, Parent = folder })
+	label(subSign, Enum.NormalId.Front, sub, RGB(200, 200, 206))
+	part({ Name = "SignPost", Size = V(0.4, 7.6, 0.4), CFrame = CFrame.new(center + V(-4.4, 3.8, -5.5)), Color = RGB(60, 62, 66), Material = Enum.Material.Metal, Parent = folder })
+	part({ Name = "SignPost", Size = V(0.4, 7.6, 0.4), CFrame = CFrame.new(center + V(4.4, 3.8, -5.5)), Color = RGB(60, 62, 66), Material = Enum.Material.Metal, Parent = folder })
+	local _ = { base, ring, inner }
+	return touch
+end
+
+function Arena.BuildLobby(def)
+	local O = def.origin
+	local W, H, D = def.size.X, def.size.Y, def.size.Z
+	local folder = Instance.new("Folder")
+	folder.Name = "Loc_lobby"
+	folder.Parent = workspace
+
+	-- пол: светлый паркет и большой круг-логотип
+	part({ Name = "Floor", Size = V(W, 2, D), CFrame = CFrame.new(O + V(0, -1, 0)), Color = RGB(206, 172, 126), Material = Enum.Material.WoodPlanks, Parent = folder })
+	disk(folder, O + V(0, 0, 6), 30, 0.01, RGB(110, 32, 42), "Logo")
+	disk(folder, O + V(0, 0, 6), 26, 0.02, RGB(206, 172, 126), "LogoIn")
+	local logo = part({ Name = "LogoText", Size = V(22, 0.02, 6), CFrame = CFrame.new(O + V(0, 0.03, 6)), Transparency = 1,
+		CanCollide = false, CanQuery = false, CanTouch = false, Parent = folder })
+	label(logo, Enum.NormalId.Top, "FOLKSTYLE", RGB(110, 32, 42), Enum.Font.GothamBlack)
+
+	-- стены (кирпич, приглушённо), потолок, полоса школьного цвета
+	for _, w in ipairs({
+		{ V(W, H, 2), V(0, H / 2, -D / 2) }, { V(W, H, 2), V(0, H / 2, D / 2) },
+		{ V(2, H, D), V(-W / 2, H / 2, 0) }, { V(2, H, D), V(W / 2, H / 2, 0) },
+	}) do
+		part({ Name = "Wall", Size = w[1], CFrame = CFrame.new(O + w[2]), Color = RGB(150, 120, 104), Material = Enum.Material.Brick, Parent = folder })
+	end
+	part({ Name = "Ceiling", Size = V(W, 1, D), CFrame = CFrame.new(O + V(0, H + 0.5, 0)), Color = RGB(70, 70, 74), Material = Enum.Material.Concrete, Parent = folder })
+	part({ Name = "Stripe", Size = V(W - 4, 1.6, 0.3), CFrame = CFrame.new(O + V(0, 4.5, -D / 2 + 1.1)), Color = RGB(110, 32, 42), Material = Enum.Material.SmoothPlastic, Parent = folder })
+	hiBayLights(folder, O, W, D, H, 10, 0.75)
+
+	-- шкафчики вдоль восточной стены
+	for i = 0, 15 do
+		local z = -D / 2 + 14 + i * 2.2
+		local l = part({ Name = "Locker", Size = V(1.6, 7, 2.1), CFrame = CFrame.new(O + V(W / 2 - 1.9, 3.5, z)),
+			Color = (i % 2 == 0) and RGB(110, 32, 42) or RGB(98, 28, 38), Material = Enum.Material.Metal, Parent = folder })
+		local _ = l
+	end
+	-- скамейки
+	for i = 0, 2 do
+		part({ Name = "Bench", Size = V(2, 1.6, 12), CFrame = CFrame.new(O + V(W / 2 - 8, 0.8, -D / 2 + 22 + i * 14)),
+			Color = RGB(150, 112, 74), Material = Enum.Material.Wood, Parent = folder })
+	end
+
+	-- витрина кубков у западной стены
+	local caseCF = CFrame.new(O + V(-W / 2 + 4, 0, 26))
+	part({ Name = "CaseBase", Size = V(4, 3, 16), CFrame = caseCF * CFrame.new(0, 1.5, 0), Color = RGB(90, 62, 40), Material = Enum.Material.Wood, Parent = folder })
+	part({ Name = "CaseGlass", Size = V(4, 6, 16), CFrame = caseCF * CFrame.new(0, 6, 0), Color = RGB(200, 220, 230),
+		Transparency = 0.8, Material = Enum.Material.Glass, CanCollide = true, CastShadow = false, Parent = folder })
+	for i = -3, 3 do
+		local gold = RGB(196, 160, 70)
+		part({ Name = "TrophyCup", Shape = Enum.PartType.Cylinder, Size = V(1.4, 1.1, 1.1),
+			CFrame = caseCF * CFrame.new(0, 4.6 + (i % 2) * 0.4, i * 2) * CFrame.Angles(0, 0, math.rad(90)), Color = gold,
+			Material = Enum.Material.Metal, CanCollide = false, Parent = folder })
+		part({ Name = "TrophyBase", Size = V(1, 0.8, 1), CFrame = caseCF * CFrame.new(0, 3.4, i * 2), Color = RGB(40, 30, 24),
+			Material = Enum.Material.Wood, CanCollide = false, Parent = folder })
+	end
+	local caseSign = part({ Name = "CaseSign", Size = V(0.3, 1.6, 12), CFrame = caseCF * CFrame.new(1.8, 9.8, 0), Color = RGB(22, 24, 30), Parent = folder })
+	label(caseSign, Enum.NormalId.Right, "STATE CHAMPIONS", RGB(226, 190, 90), Enum.Font.GothamBlack)
+
+	-- площадки режимов (встать = выбрать режим)
+	local pads = {
+		ranked = pad(folder, O + V(-30, 0, -14), RGB(226, 186, 80), "RANKED 1v1", "vs a real wrestler · rating"),
+		bot = pad(folder, O + V(0, 0, -14), RGB(96, 150, 220), "PRACTICE", "vs bot · easy / med / hard"),
+		tutorial = pad(folder, O + V(30, 0, -14), RGB(110, 200, 130), "TUTORIAL", "learn in 3 minutes"),
+	}
+
+	-- доски рекордов на северной стене + доска сервера на западной
+	local boards = {
+		rating = board(folder, CFrame.new(O + V(-36, 14, -D / 2 + 1.3)), V(22, 13, 0.4), "TOP RATING", RGB(226, 186, 80)),
+		wins = board(folder, CFrame.new(O + V(0, 14, -D / 2 + 1.3)), V(22, 13, 0.4), "MOST WINS", RGB(110, 170, 220)),
+		pins = board(folder, CFrame.new(O + V(36, 14, -D / 2 + 1.3)), V(22, 13, 0.4), "MOST PINS", RGB(230, 120, 90)),
+		server = board(folder, CFrame.new(O + V(-W / 2 + 1.3, 10, -14)) * CFrame.Angles(0, math.rad(90), 0), V(24, 12, 0.4), "IN THIS GYM", RGB(150, 200, 150)),
+		live = board(folder, CFrame.new(O + V(-W / 2 + 1.3, 10, -40)) * CFrame.Angles(0, math.rad(90), 0), V(20, 10, 0.4), "LIVE MATCHES", RGB(220, 90, 80)),
+	}
+
+	-- точка появления
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "LobbySpawn"
+	spawn.Anchored = true
+	spawn.Neutral = true
+	spawn.Size = V(12, 1, 12)
+	spawn.CFrame = CFrame.new(O + V(0, -0.45, 30))
+	spawn.Transparency = 1
+	spawn.CanCollide = false
+	spawn.Duration = 0
+	spawn.Parent = folder
+
+	return {
+		folder = folder,
+		spawn = CFrame.lookAt(O + V(0, 3.5, 30), O + V(0, 3.5, 0)),
+		pads = pads,
+		boards = boards,
+	}
+end
+
+------------------------------------------------------------------------------------------
+-- Свет «по умолчанию» (сервер). Каждая локация на клиенте подстраивает его под себя.
+------------------------------------------------------------------------------------------
+function Arena.SetupLighting()
+	-- спокойный ровный свет: без bloom, без бликов, экспозиция чуть ниже нейтральной
 	Lighting.ClockTime = 13
 	Lighting.Brightness = 0.6
 	Lighting.Ambient = RGB(64, 62, 60)
@@ -2462,57 +3175,24 @@ local function setupLighting()
 	-- bloom намеренно нет: он и давал «свечение»
 end
 
+-- Совместимость: один зал с N коврами (используется в тестах)
 function Arena.Build(matCount)
-	local folder = Instance.new("Folder")
-	folder.Name = "Arena"
-	folder.Parent = workspace
-
-	local spacing = Config.Mat.Size + 8
-	local width = spacing * matCount + 30
-	local depth = 110
-	local h = 40
-
-	-- пол (кленовый паркет)
-	part({
-		Name = "Floor",
-		Size = V(width, 2, depth),
-		CFrame = CFrame.new(0, -1, 0),
-		Color = RGB(198, 160, 112),
-		Material = Enum.Material.WoodPlanks,
-		Parent = folder,
-	})
-
-	local customDecor = workspace:FindFirstChild("GymDecor")
-	if not customDecor then
-		buildRoom(folder, width, depth, h)
-		buildLights(folder, width, depth, h)
-	end
-	setupLighting()
-
-	local mats = {}
-	local schools = {
-		{ "WOLVES", RGB(104, 30, 40), RGB(226, 190, 90) },
-		{ "TIGERS", RGB(30, 44, 88), RGB(220, 140, 50) },
-		{ "EAGLES", RGB(30, 72, 48), RGB(225, 225, 220) },
-		{ "RAMS", RGB(46, 46, 50), RGB(200, 60, 50) },
+	local def = {
+		id = "gym", origin = V(0, 0, 0), mats = matCount,
+		style = { width = 120, depth = 110, height = 40, wall = RGB(172, 166, 154), floor = "wood", pads = RGB(38, 56, 92),
+			bleachers = 6, crowd = 0, banner = "WOLVES WRESTLING", bannerColor = RGB(110, 32, 42),
+			bannerText = RGB(226, 190, 90), lamps = 15, lampBright = 0.85 },
 	}
-	local startX = -spacing * (matCount - 1) / 2
-	for i = 1, matCount do
-		local s = schools[(i - 1) % #schools + 1]
-		local center = V(startX + (i - 1) * spacing, 0, -8)
-		mats[i] = buildMat(folder, center, i, s[1], s[2], s[3])
-	end
-
-	-- точка, где появляются зрители
-	local spawnPos = CFrame.new(0, 10, depth / 2 - 14)
-	return mats, spawnPos
+	Arena.SetupLighting()
+	local r = Arena.BuildLocation(def)
+	return r.mats, r.spectator
 end
 
 return Arena
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">BotAI</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -2523,6 +3203,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Moves = require(Shared:WaitForChild("Moves"))
 local Context = require(Shared:WaitForChild("Context"))
+local Slider = require(Shared:WaitForChild("Slider"))
 
 local BotAI = {}
 BotAI.__index = BotAI
@@ -2756,15 +3437,27 @@ function BotAI:Battle(t)
 		if holdSlot then
 			self:SetHold(holdSlot, want, t)
 		end
-		local B = Config.Battle
-		local sway = Context.Sway(t + L.react * 0.3, st.seed)
-		local myOpen = (role == "o") and (sway > B.Opening) or (sway < -B.Opening)
-		local timed = myOpen and math.random() < L.timing
+		-- ползунок: когда бегунок войдёт в мою зону — туда и целимся (чем выше уровень, тем точнее)
+		local spec = Slider.At(st.sl, st.slPrev, t + L.react)
+		local aimAt = nil
+		local ttz = spec and Slider.TimeToZone(spec, t + L.react, role, 0.9)
+		if ttz then
+			local t0 = t + L.react + ttz
+			local tx = t0
+			while tx < t0 + 0.8 and Slider.Hit(spec, tx, role) do
+				tx = tx + 0.02
+			end
+			local err = (1 - L.timing) * (math.random() * 2 - 1) * 0.6
+			aimAt = t0 + (tx - t0) * math.clamp(0.5 + err, 0.0, 1.0) + (math.random() * 2 - 1) * (1 - L.timing) * 0.07
+		end
+		local timed = aimAt ~= nil and math.random() < L.timing
 		local function tap(a)
 			local slot = tapSlots[a]
 			local cost = Config.Stamina.Cost[a == "Switch" and "Switch_" or a] or 5
 			if slot and w.stamina > cost * 1.3 then
-				self:Tap(t, slot)
+				local at = (timed and aimAt) or t
+				self:Tap(at, slot)
+				self.nextBattle = math.max(self.nextBattle, at + 0.15)
 				return true
 			end
 			return false
@@ -2784,7 +3477,8 @@ function BotAI:Battle(t)
 					end
 				end
 				if #chains > 0 then
-					self:Tap(t, chains[math.random(#chains)])
+					self:Tap(aimAt or t, chains[math.random(#chains)])
+					self.nextBattle = math.max(self.nextBattle, (aimAt or t) + 0.15)
 				end
 			elseif role == "d" and timed and math.random() < 0.7 then
 				tap("Whizzer")
@@ -3040,7 +3734,7 @@ return BotAI
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">CharacterFactory</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -3121,138 +3815,1123 @@ return CharacterFactory
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="18">
+      <Item class="ModuleScript" referent="21">
         <Properties>
-          <string name="Name">Main</string>
-          <token name="RunContext">0</token>
+          <string name="Name">Game</string>
           <string name="Source"><![CDATA[--!nonstrict
--- Точка входа сервера: строим зал, персонажа-капсулу, ковры и раздаём игроков по коврам.
--- Один игрок на ковре -> против спарринг-бота. Второй игрок занимает место бота.
+-- Мультиплеер: лобби, очередь 1 на 1 с рейтингом, тренировка с ботом, обучение, вызов игрока,
+-- итоги матча с изменением рейтинга, реванш, просмотр чужих матчей, доски рекордов.
+--
+-- Поток игрока: лобби -> (площадка или меню) -> матч на свободном ковре нужной локации ->
+-- экран итогов (реванш / в лобби) -> лобби.
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local StarterPlayer = game:GetService("StarterPlayer")
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPlayer = game:GetService("StarterPlayer")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
+local Ranks = require(Shared:WaitForChild("Ranks"))
+local Locations = require(Shared:WaitForChild("Locations"))
 
 local Arena = require(script.Parent.Arena)
 local CharacterFactory = require(script.Parent.CharacterFactory)
 local Match = require(script.Parent.Match)
+local Profiles = require(script.Parent.Profiles)
+local Leaderboards = require(script.Parent.Leaderboards)
 
-local MAT_COUNT = 2
+local Game = {}
+Game.matches = {} -- { m = Match, loc = "gym" }
+Game.ps = {} -- player -> { state = "lobby"|"queue"|"match"|"spectate"|"loading", m, w, queueT, ... }
+Game.queue = {} -- игроки в рейтинговой очереди (по порядку входа)
+Game.challenges = {} -- target -> { from = player, t = os.clock() }
 
-Players.CharacterAutoLoads = false
-CharacterFactory.SetupCollisionGroups()
+local RESULT_TIME = 12 -- сколько висит экран итогов (реванш)
+local INTRO = { ranked = 3.5, friendly = 3.0, bot = 2.2 }
+local LONG_WAIT = 25 -- после стольких секунд в очереди предложим бота
 
--- Персонаж-капсула для всех игроков
-local template = CharacterFactory.Make("StarterCharacter")
-local old = StarterPlayer:FindFirstChild("StarterCharacter")
-if old then
-	old:Destroy()
-end
-template.Parent = StarterPlayer
+local LobbyRemote, InputRemote
+local lobby -- результат Arena.BuildLobby
+local locs = {} -- id -> результат Arena.BuildLocation
 
-local InputRemote = Net.Get("Input")
-Net.Get("Event")
-
-local matCFs, spectatorSpawn = Arena.Build(MAT_COUNT)
-local matches = {}
-for i, cf in ipairs(matCFs) do
-	matches[i] = Match.new(i, cf)
+local function now()
+	return workspace:GetServerTimeNow()
 end
 
-local byPlayer = {} -- player -> {match, w}
+local function send(player, payload)
+	if player and player.Parent then
+		LobbyRemote:FireClient(player, payload)
+	end
+end
 
-local function assign(player)
-	-- 1) ковёр, где человек тренируется с ботом -> заменяем бота
-	for _, m in ipairs(matches) do
-		if m:HumanCount() == 1 and m:BotWrestler() then
-			m:RemoveBot()
-			return m
+local function toast(player, text)
+	send(player, { type = "Toast", text = text })
+end
+
+------------------------------------------------------------------------------------------
+-- Профиль -> атрибуты игрока, leaderstats, табличка над головой
+------------------------------------------------------------------------------------------
+function Game.SyncProfile(player)
+	local p = Profiles.Get(player)
+	if not p then
+		return
+	end
+	local tier = Ranks.Tier(p.rating)
+	player:SetAttribute("Rating", math.floor(p.rating + 0.5))
+	player:SetAttribute("Tier", tier.name)
+	player:SetAttribute("Wins", p.wins)
+	player:SetAttribute("Losses", p.losses)
+	player:SetAttribute("Pins", p.pins)
+	player:SetAttribute("Techs", p.techs)
+	player:SetAttribute("Streak", p.streak)
+	player:SetAttribute("BestStreak", p.bestStreak)
+	player:SetAttribute("Ranked", p.ranked)
+	player:SetAttribute("Takedowns", p.takedowns)
+	player:SetAttribute("BotWins", p.botWins)
+	player:SetAttribute("XP", p.xp)
+	player:SetAttribute("Peak", math.floor(p.peak + 0.5))
+	player:SetAttribute("TutDone", p.tutDone)
+	player:SetAttribute("StatsOffline", Profiles.offline)
+	-- leaderstats: таблица игроков Roblox (Tab на ПК)
+	local ls = player:FindFirstChild("leaderstats")
+	if not ls then
+		ls = Instance.new("Folder")
+		ls.Name = "leaderstats"
+		ls.Parent = player
+		for _, n in ipairs({ "Rating", "W", "Pins" }) do
+			local v = Instance.new("IntValue")
+			v.Name = n
+			v.Parent = ls
 		end
 	end
-	-- 2) пустой ковёр -> человек + бот
-	for _, m in ipairs(matches) do
-		if m:HumanCount() == 0 then
-			return m, true
+	ls.Rating.Value = math.floor(p.rating + 0.5)
+	ls.W.Value = p.wins
+	ls.Pins.Value = p.pins
+	Game.UpdateNameTag(player)
+end
+
+function Game.UpdateNameTag(player)
+	local char = player.Character
+	local head = char and char:FindFirstChild("Head")
+	if not head then
+		return
+	end
+	local bb = head:FindFirstChild("NameTag")
+	if not bb then
+		bb = Instance.new("BillboardGui")
+		bb.Name = "NameTag"
+		bb.Size = UDim2.fromOffset(180, 44)
+		bb.StudsOffset = Vector3.new(0, 2.6, 0)
+		bb.MaxDistance = 60
+		bb.AlwaysOnTop = false
+		bb.Parent = head
+		local n = Instance.new("TextLabel")
+		n.Name = "N"
+		n.BackgroundTransparency = 1
+		n.Size = UDim2.new(1, 0, 0.55, 0)
+		n.Font = Enum.Font.GothamBlack
+		n.TextScaled = true
+		n.TextColor3 = Color3.new(1, 1, 1)
+		n.TextStrokeTransparency = 0.5
+		n.Parent = bb
+		local r = Instance.new("TextLabel")
+		r.Name = "R"
+		r.BackgroundTransparency = 1
+		r.Position = UDim2.new(0, 0, 0.58, 0)
+		r.Size = UDim2.new(1, 0, 0.42, 0)
+		r.Font = Enum.Font.GothamBold
+		r.TextScaled = true
+		r.TextStrokeTransparency = 0.6
+		r.Parent = bb
+	end
+	local p = Profiles.Get(player)
+	local rating = p and p.rating or Ranks.Start
+	local tier = Ranks.Tier(rating)
+	bb.N.Text = player.DisplayName
+	bb.R.Text = Ranks.Label(rating)
+	bb.R.TextColor3 = tier.color
+	local s = Game.ps[player]
+	bb.Enabled = not (s and s.state == "match")
+end
+
+------------------------------------------------------------------------------------------
+-- Ковры
+------------------------------------------------------------------------------------------
+local HUMAN_ORDER = { gym = { "gym", "district", "state", "practice" }, district = { "district", "gym", "state", "practice" },
+	state = { "state", "district", "gym", "practice" } }
+local BOT_ORDER = { "practice", "gym", "district" }
+
+function Game.FreeMat(order)
+	for _, locId in ipairs(order) do
+		for _, e in ipairs(Game.matches) do
+			if e.loc == locId and not e.reserved and not e.m.slots.A and not e.m.slots.B then
+				return e
+			end
 		end
 	end
 	return nil
 end
 
-local function onCharacter(player, character)
-	local info = byPlayer[player]
-	if info and info.w then
-		info.match:RemoveWrestler(info.w)
-		info.w = nil
-	end
-	local m, withBot = assign(player)
-	if not m then
-		-- мест нет — зритель на трибуне
-		character:PivotTo(spectatorSpawn)
-		byPlayer[player] = { match = nil }
+local function setState(player, state, extra)
+	local s = Game.ps[player]
+	if not s then
 		return
 	end
-	local w = m:AddWrestler(character, player, false)
-	byPlayer[player] = { match = m, w = w }
-	if withBot then
+	s.state = state
+	for k, v in pairs(extra or {}) do
+		s[k] = v
+	end
+	player:SetAttribute("Mode", state)
+	Game.UpdateNameTag(player)
+	send(player, { type = "State", state = state })
+end
+
+function Game.ToLobby(player)
+	local s = Game.ps[player]
+	if not s then
+		return
+	end
+	Game.LeaveQueue(player, true)
+	s.m, s.w, s.entry = nil, nil, nil
+	setState(player, "lobby")
+	local char = player.Character
+	if char and char:FindFirstChild("HumanoidRootPart") then
+		local root = char.HumanoidRootPart
+		root.Anchored = false
+		local jitter = Vector3.new(math.random(-6, 6), 0, math.random(-4, 4))
+		char:PivotTo(lobby.spawn + jitter)
+	end
+end
+
+-- Убрать игрока из его матча (в лобби не переносит)
+local function detach(player)
+	local s = Game.ps[player]
+	if not s or not s.entry then
+		return
+	end
+	local e, w = s.entry, s.w
+	local m = e.m
+	if w then
+		m:RemoveWrestler(w)
+	end
+	s.m, s.w, s.entry = nil, nil, nil
+	-- никого живого не осталось — ковёр свободен
+	if m:HumanCount() == 0 then
+		m:Clear()
+		e.reserved = false
+	elseif m:BotWrestler() == nil and m.mode == "bot" then
+		m:Clear()
+		e.reserved = false
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Старт матча
+------------------------------------------------------------------------------------------
+function Game.StartMatch(players, mode, order, opts)
+	opts = opts or {}
+	local e = Game.FreeMat(order)
+	if not e then
+		for _, p in ipairs(players) do
+			toast(p, "All mats are busy — try again in a moment")
+		end
+		return false
+	end
+	e.reserved = true
+	local m = e.m
+	m.mode = mode
+	m.loc = e.loc
+	m.intro = INTRO[mode] or 0
+	m.onEnd = Game.OnMatchEnd
+	m.onTutStop = Game.OnTutStop
+	m.folder:SetAttribute("Mode", mode)
+	m.folder:SetAttribute("Loc", e.loc)
+	if mode == "bot" or mode == "tutorial" then
+		m.botLevel = opts.level or 1
+	end
+	for _, p in ipairs(players) do
+		Game.LeaveQueue(p, true)
+		local s = Game.ps[p]
+		local char = p.Character
+		if not s or not char or not char:FindFirstChild("HumanoidRootPart") then
+			e.reserved = false
+			m:Clear()
+			return false
+		end
+		-- в локацию: сначала переносим к ковру, потом матч сам расставит по стартовым линиям
+		char:PivotTo(m.center + Vector3.new(0, 3, 0))
+		local w = m:AddWrestler(char, p, false)
+		s.entry, s.m, s.w = e, m, w
+		setState(p, "match")
+	end
+	if mode == "bot" or mode == "tutorial" then
 		m:SpawnBot()
-		-- новичок сначала проходит короткое обучение (можно пропустить)
-		if not player:GetAttribute("TutDone") then
-			m:TutStart(w)
+		if mode == "tutorial" then
+			local s = Game.ps[players[1]]
+			m:TutStart(s.w)
+		end
+	end
+	return true
+end
+
+function Game.StartBot(player, level)
+	local s = Game.ps[player]
+	if not s or (s.state ~= "lobby" and s.state ~= "queue" and s.state ~= "spectate") then
+		return
+	end
+	level = math.clamp(tonumber(level) or 1, 1, 3)
+	Game.StartMatch({ player }, "bot", BOT_ORDER, { level = level })
+end
+
+function Game.StartTutorial(player)
+	local s = Game.ps[player]
+	if not s or (s.state ~= "lobby" and s.state ~= "queue" and s.state ~= "spectate") then
+		return
+	end
+	Game.StartMatch({ player }, "tutorial", BOT_ORDER, { level = 1 })
+end
+
+-- Обучение закончилось (или пропущено): отметить и вернуть в лобби
+function Game.OnTutStop(m, finished)
+	for _, w in pairs(m.slots) do
+		if w and w.player then
+			local p = w.player
+			local prof = Profiles.Get(p)
+			if prof then
+				prof.tutDone = true
+			end
+			Game.SyncProfile(p)
+			task.delay(finished and 1.0 or 0, function()
+				local s = Game.ps[p]
+				if s and s.m == m then
+					detach(p)
+					Game.ToLobby(p)
+					toast(p, finished and "Tutorial complete! Step on RANKED or PRACTICE" or "Tutorial skipped")
+					send(p, { type = "OpenMenu" })
+				end
+			end)
 		end
 	end
 end
 
-local function setupPlayer(player)
-	player.CharacterAdded:Connect(function(character)
-		character:WaitForChild("HumanoidRootPart")
-		onCharacter(player, character)
+------------------------------------------------------------------------------------------
+-- Очередь
+------------------------------------------------------------------------------------------
+function Game.JoinQueue(player)
+	local s = Game.ps[player]
+	if not s or s.state ~= "lobby" and s.state ~= "spectate" then
+		return
+	end
+	if table.find(Game.queue, player) then
+		return
+	end
+	table.insert(Game.queue, player)
+	s.queueT = os.clock()
+	s.longSent = false
+	setState(player, "queue")
+	send(player, { type = "Queue", on = true, t0 = now() })
+end
+
+function Game.LeaveQueue(player, silent)
+	local i = table.find(Game.queue, player)
+	if i then
+		table.remove(Game.queue, i)
+		local s = Game.ps[player]
+		if s and s.state == "queue" and not silent then
+			setState(player, "lobby")
+		end
+		send(player, { type = "Queue", on = false })
+	end
+end
+
+-- Подбор пары: сначала самые близкие по рейтингу; допуск растёт со временем ожидания
+function Game.Matchmake()
+	local q = Game.queue
+	if #q >= 2 then
+		local best, bi, bj = math.huge, nil, nil
+		for i = 1, #q do
+			for j = i + 1, #q do
+				local a, b = q[i], q[j]
+				local pa, pb = Profiles.Get(a), Profiles.Get(b)
+				local ra, rb = pa and pa.rating or Ranks.Start, pb and pb.rating or Ranks.Start
+				local waited = math.max(os.clock() - (Game.ps[a].queueT or 0), os.clock() - (Game.ps[b].queueT or 0))
+				local allow = 150 + 25 * waited
+				local diff = math.abs(ra - rb)
+				if diff <= allow and diff < best then
+					best, bi, bj = diff, i, j
+				end
+			end
+		end
+		if bi then
+			local a, b = q[bi], q[bj]
+			local pa, pb = Profiles.Get(a), Profiles.Get(b)
+			local avg = ((pa and pa.rating or Ranks.Start) + (pb and pb.rating or Ranks.Start)) / 2
+			local venue = Ranks.Venue(avg)
+			Game.StartMatch({ a, b }, "ranked", HUMAN_ORDER[venue])
+		end
+	end
+	-- долго ждёшь — предложим бота (очередь при этом не теряется, пока не нажмёшь)
+	for _, p in ipairs(Game.queue) do
+		local s = Game.ps[p]
+		if s and not s.longSent and os.clock() - (s.queueT or 0) > LONG_WAIT then
+			s.longSent = true
+			send(p, { type = "Queue", on = true, long = true, t0 = now() - (os.clock() - s.queueT) })
+		end
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Вызов игрока (дружеский матч, без рейтинга)
+------------------------------------------------------------------------------------------
+function Game.Challenge(from, target)
+	if not target or target == from then
+		return
+	end
+	local sf, st = Game.ps[from], Game.ps[target]
+	if not sf or not st or (sf.state ~= "lobby" and sf.state ~= "queue") then
+		return
+	end
+	if st.state ~= "lobby" and st.state ~= "queue" then
+		return toast(from, target.DisplayName .. " is busy")
+	end
+	Game.challenges[target] = { from = from, t = os.clock() }
+	send(target, { type = "Challenge", from = from.UserId, name = from.DisplayName,
+		rating = math.floor((Profiles.Get(from) or { rating = Ranks.Start }).rating + 0.5) })
+	toast(from, "Challenge sent to " .. target.DisplayName)
+end
+
+function Game.Answer(target, fromId, accept)
+	local c = Game.challenges[target]
+	Game.challenges[target] = nil
+	if not c or not c.from or c.from.UserId ~= fromId or os.clock() - c.t > 20 then
+		return
+	end
+	if not accept then
+		return toast(c.from, target.DisplayName .. " declined")
+	end
+	local sf, st = Game.ps[c.from], Game.ps[target]
+	if not sf or not st or (sf.state ~= "lobby" and sf.state ~= "queue") or (st.state ~= "lobby" and st.state ~= "queue") then
+		return
+	end
+	Game.StartMatch({ c.from, target }, "friendly", HUMAN_ORDER.gym)
+end
+
+------------------------------------------------------------------------------------------
+-- Итоги матча
+------------------------------------------------------------------------------------------
+function Game.OnMatchEnd(m, winner, how)
+	local A, B = m.slots.A, m.slots.B
+	local humans = {}
+	for _, w in ipairs({ A, B }) do
+		if w and w.player and Game.ps[w.player] then
+			table.insert(humans, w)
+		end
+	end
+	local mode = m.mode or "bot"
+	local ranked = (mode == "ranked") and #humans == 2
+	local deltas = {}
+	if ranked then
+		local loser = m:Other(winner)
+		local pw, pl = Profiles.Get(winner.player), Profiles.Get(loser.player)
+		if pw and pl then
+			local up, down = Ranks.Delta(pw.rating, pl.rating, pw.ranked, pl.ranked, how)
+			deltas[winner] = up
+			deltas[loser] = down
+		end
+	end
+	for _, w in ipairs(humans) do
+		local p = w.player
+		local prof = Profiles.Get(p)
+		local opp = m:Other(w)
+		local oldRating = prof and prof.rating or Ranks.Start
+		local oldTier = Ranks.Tier(oldRating)
+		local win = (w == winner)
+		local myScore = m.score[w.corner] or 0
+		local hisScore = opp and m.score[opp.corner] or 0
+		if prof and mode ~= "tutorial" then
+			Profiles.Record(p, {
+				win = win,
+				how = how,
+				ranked = ranked,
+				bot = (mode == "bot"),
+				friendly = (mode == "friendly"),
+				delta = deltas[w] or 0,
+				oppName = opp and opp.name or "?",
+				score = string.format("%d-%d", myScore, hisScore),
+				stats = w.stats,
+			})
+			if mode ~= "bot" then
+				Leaderboards.Submit(p, prof)
+			end
+		end
+		Game.SyncProfile(p)
+		local newRating = prof and prof.rating or Ranks.Start
+		local newTier = Ranks.Tier(newRating)
+		send(p, {
+			type = "Result",
+			win = win,
+			how = how,
+			mode = mode,
+			ranked = ranked,
+			delta = deltas[w] or 0,
+			rating = math.floor(newRating + 0.5),
+			oldRating = math.floor(oldRating + 0.5),
+			tier = newTier.name,
+			promoted = (newTier.name ~= oldTier.name) and (newRating > oldRating),
+			demoted = (newTier.name ~= oldTier.name) and (newRating < oldRating),
+			score = { me = myScore, him = hisScore },
+			opp = opp and opp.name or "?",
+			stats = w.stats,
+			streak = prof and prof.streak or 0,
+			time = RESULT_TIME,
+			canRematch = true,
+		})
+	end
+	Game.RefreshServerBoard()
+	-- окно реванша
+	-- (не epoch: он меняется, когда кто-то уходит с ковра во время итогов)
+	local token = { want = {}, t = os.clock() }
+	m.rematch = token
+	task.delay(RESULT_TIME, function()
+		if m.rematch ~= token then
+			return
+		end
+		m.rematch = nil
+		Game.EndSession(m)
 	end)
-	player:LoadCharacter()
 end
 
-Players.PlayerAdded:Connect(setupPlayer)
-
-Players.PlayerRemoving:Connect(function(player)
-	local info = byPlayer[player]
-	byPlayer[player] = nil
-	if info and info.match and info.w then
-		local m = info.match
-		m:RemoveWrestler(info.w)
-		if m:HumanCount() == 1 and not m:BotWrestler() then
-			m:SpawnBot()
+-- После итогов: все, кто ещё на ковре, — в лобби
+function Game.EndSession(m)
+	local list = {}
+	for _, w in pairs(m.slots) do
+		if w and w.player then
+			table.insert(list, w.player)
 		end
 	end
-end)
+	for _, p in ipairs(list) do
+		detach(p)
+		Game.ToLobby(p)
+	end
+	m:Clear()
+	for _, e in ipairs(Game.matches) do
+		if e.m == m then
+			e.reserved = false
+		end
+	end
+end
 
--- Ввод: ("P", слот, время) нажал · ("R", слот, время) отпустил · ("Choose", вариант) · ("BotLevel", n)
--- · ("Tut", "start"/"skip") обучение
-InputRemote.OnServerEvent:Connect(function(player, kind, a, b)
+function Game.Rematch(player)
+	local s = Game.ps[player]
+	local m = s and s.m
+	if not m or not m.rematch then
+		return
+	end
+	m.rematch.want[player] = true
+	local humans, ready = 0, 0
+	for _, w in pairs(m.slots) do
+		if w and w.player then
+			humans = humans + 1
+			if m.rematch.want[w.player] then
+				ready = ready + 1
+			else
+				send(w.player, { type = "RematchAsk", name = player.DisplayName })
+			end
+		end
+	end
+	if humans > 0 and ready == humans and (m:HumanCount() == 2 or m:BotWrestler()) then
+		m.rematch = nil
+		for _, w in pairs(m.slots) do
+			if w and w.player then
+				send(w.player, { type = "Rematch" })
+			end
+		end
+		m:NewMatch()
+	end
+end
+
+-- Выйти из матча посреди схватки (с человеком = поражение)
+function Game.Leave(player)
+	local s = Game.ps[player]
+	if not s then
+		return
+	end
+	if s.state == "spectate" then
+		return Game.ToLobby(player)
+	end
+	local m = s.m
+	if not m then
+		return Game.ToLobby(player)
+	end
+	if m.state ~= "Over" and m:HumanCount() == 2 and s.w then
+		m:Forfeit(s.w) -- запишет поражение (OnMatchEnd)
+	end
+	if m.rematch then
+		m.rematch.want[player] = nil
+	end
+	detach(player)
+	Game.ToLobby(player)
+	Game.NotifyOppLeft(m, player)
+end
+
+-- Соперник ушёл с экрана итогов: реванша не будет
+function Game.NotifyOppLeft(m, who)
+	if not m.rematch then
+		return
+	end
+	for _, w in pairs(m.slots) do
+		if w and w.player and w.player ~= who then
+			send(w.player, { type = "OppLeft", name = who.DisplayName })
+		end
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Зрители
+------------------------------------------------------------------------------------------
+function Game.Watch(player, matId)
+	local s = Game.ps[player]
+	if not s or (s.state ~= "lobby" and s.state ~= "spectate") then
+		return
+	end
+	for _, e in ipairs(Game.matches) do
+		if e.m.id == matId and e.m.slots.A and e.m.slots.B then
+			local char = player.Character
+			local spec = locs[e.loc] and locs[e.loc].spectator
+			if char and spec then
+				char:PivotTo(spec + Vector3.new(math.random(-8, 8), 0, 0))
+				setState(player, "spectate", { watching = matId })
+			end
+			return
+		end
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Доски в лобби
+------------------------------------------------------------------------------------------
+local function fillBoard(sg, rows)
+	if not sg then
+		return
+	end
+	local list = sg:FindFirstChild("List")
+	for i = 1, 10 do
+		local row = list and list:FindFirstChild("Row" .. i)
+		if row then
+			row.Text = rows[i] or ""
+		end
+	end
+end
+
+function Game.RefreshGlobalBoards(boards)
+	for _, k in ipairs({ "rating", "wins", "pins" }) do
+		local rows = {}
+		for i, e in ipairs(boards[k] or {}) do
+			rows[i] = string.format("%d.  %s   %s", i, e.name, tostring(math.floor(e.value + 0.5)))
+		end
+		if #rows == 0 then
+			rows[1] = "No results yet — be the first!"
+		end
+		fillBoard(lobby.boards[k], rows)
+	end
+end
+
+function Game.RefreshServerBoard()
+	local entries, rows = {}, {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local prof = Profiles.Get(p)
+		if prof then
+			table.insert(entries, { id = p.UserId, name = p.DisplayName, rating = math.floor(prof.rating + 0.5),
+				wins = prof.wins, losses = prof.losses, pins = prof.pins, tier = Ranks.Tier(prof.rating).name })
+		end
+	end
+	Leaderboards.PublishServer(entries)
+	for i, e in ipairs(entries) do
+		rows[i] = string.format("%d.  %s   %s %d  ·  %d-%d", i, e.name, e.tier, e.rating, e.wins, e.losses)
+	end
+	fillBoard(lobby.boards.server, rows)
+end
+
+function Game.RefreshLive()
+	local rows, live = {}, {}
+	for _, e in ipairs(Game.matches) do
+		local m = e.m
+		local A, B = m.slots.A, m.slots.B
+		if A and B and m.mode ~= "tutorial" then
+			local loc = Locations.ById[e.loc]
+			table.insert(rows, string.format("%s  %s %d - %d %s", loc and loc.title or e.loc, A.name, m.score.A, m.score.B, B.name))
+			table.insert(live, { id = m.id, loc = loc and loc.title or e.loc, a = A.name, b = B.name,
+				sa = m.score.A, sb = m.score.B, mode = m.mode or "" })
+		end
+	end
+	if #rows == 0 then
+		rows[1] = "No matches right now"
+	end
+	fillBoard(lobby.boards.live, rows)
+	ReplicatedStorage:SetAttribute("LiveMatches", game:GetService("HttpService"):JSONEncode(live))
+end
+
+------------------------------------------------------------------------------------------
+-- Игроки
+------------------------------------------------------------------------------------------
+local function setupCharacter(player, char)
+	char:WaitForChild("HumanoidRootPart")
+	char:SetAttribute("Skin", (player.UserId % 4) + 1)
+	CollectionService:AddTag(char, "Body")
+	-- «вызвать на схватку»: подсказка на персонаже (свою кнопку клиент прячет сам)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "ChallengePrompt"
+	prompt.ActionText = "Challenge"
+	prompt.ObjectText = player.DisplayName
+	prompt.HoldDuration = 0.4
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.KeyboardKeyCode = Enum.KeyCode.F
+	prompt.Parent = char.HumanoidRootPart
+	prompt.Triggered:Connect(function(by)
+		Game.Challenge(by, player)
+	end)
+	Game.UpdateNameTag(player)
+	local s = Game.ps[player]
+	if s and s.state ~= "match" then
+		char:PivotTo(lobby.spawn + Vector3.new(math.random(-6, 6), 0, math.random(-4, 4)))
+	end
+end
+
+function Game.OnPlayerAdded(player)
+	Game.ps[player] = { state = "loading" }
+	player.CharacterAdded:Connect(function(char)
+		setupCharacter(player, char)
+	end)
+	local prof = Profiles.Load(player)
+	if not player.Parent then
+		return
+	end
+	if prof.tutDone then
+		player:SetAttribute("TutDone", true)
+	end
+	-- обучение помечает игрока атрибутом TutDone
+	player:GetAttributeChangedSignal("TutDone"):Connect(function()
+		local p = Profiles.Get(player)
+		if p and player:GetAttribute("TutDone") then
+			p.tutDone = true
+		end
+	end)
+	Game.SyncProfile(player)
+	setState(player, "lobby")
+	player:LoadCharacter()
+	Game.RefreshServerBoard()
+	-- новичок: сразу обучение (можно пропустить)
+	if not prof.tutDone then
+		task.delay(1.5, function()
+			local s = Game.ps[player]
+			if s and s.state == "lobby" and player.Character then
+				Game.StartTutorial(player)
+			end
+		end)
+	else
+		send(player, { type = "OpenMenu" })
+	end
+end
+
+function Game.OnPlayerRemoving(player)
+	local s = Game.ps[player]
+	Game.LeaveQueue(player, true)
+	Game.challenges[player] = nil
+	if s and s.m then
+		local m = s.m
+		if m.state ~= "Over" and m:HumanCount() == 2 and s.w then
+			m:Forfeit(s.w)
+		end
+		detach(player)
+		Game.NotifyOppLeft(m, player)
+	end
+	Game.ps[player] = nil
+	task.spawn(function()
+		Profiles.Release(player)
+	end)
+	Game.RefreshServerBoard()
+end
+
+------------------------------------------------------------------------------------------
+-- Запросы клиента
+------------------------------------------------------------------------------------------
+function Game.OnLobby(player, kind, a, b)
 	if type(kind) ~= "string" then
 		return
 	end
-	local info = byPlayer[player]
-	if not info or not info.match or not info.w then
+	local s = Game.ps[player]
+	if not s then
 		return
 	end
-	info.match:HandleInput(info.w, kind, a, b)
-end)
-
-RunService.Heartbeat:Connect(function(dt)
-	for _, m in ipairs(matches) do
-		m:Update(dt)
+	if kind == "Queue" then
+		if a == "ranked" then
+			Game.JoinQueue(player)
+		elseif a == "bot" then
+			Game.StartBot(player, b)
+		end
+	elseif kind == "Tutorial" then
+		Game.StartTutorial(player)
+	elseif kind == "Cancel" then
+		Game.LeaveQueue(player)
+	elseif kind == "Leave" then
+		Game.Leave(player)
+	elseif kind == "Rematch" then
+		Game.Rematch(player)
+	elseif kind == "Lobby" then
+		if s.state == "match" then
+			if s.m and s.m.state ~= "Over" and s.m:HumanCount() == 2 then
+				return -- посреди матча с человеком — только через Leave (с подтверждением)
+			end
+			local m = s.m
+			if m and m.rematch then
+				m.rematch.want[player] = nil
+			end
+			detach(player)
+			if m then
+				Game.NotifyOppLeft(m, player)
+			end
+		end
+		Game.ToLobby(player)
+	elseif kind == "Watch" then
+		Game.Watch(player, tonumber(a))
+	elseif kind == "Challenge" then
+		Game.Challenge(player, Players:GetPlayerByUserId(tonumber(a) or 0))
+	elseif kind == "Answer" then
+		Game.Answer(player, tonumber(a), b == true)
 	end
-end)
-
-for _, p in ipairs(Players:GetPlayers()) do
-	task.spawn(setupPlayer, p)
 end
+
+------------------------------------------------------------------------------------------
+-- Запуск
+------------------------------------------------------------------------------------------
+function Game.Start()
+	Players.CharacterAutoLoads = false
+	CharacterFactory.SetupCollisionGroups()
+	local template = CharacterFactory.Make("StarterCharacter")
+	local old = StarterPlayer:FindFirstChild("StarterCharacter")
+	if old then
+		old:Destroy()
+	end
+	template.Parent = StarterPlayer
+
+	InputRemote = Net.Get("Input")
+	Net.Get("Event")
+	LobbyRemote = Net.Get("Lobby")
+
+	-- мир: лобби + локации с коврами
+	Arena.SetupLighting()
+	lobby = Arena.BuildLobby(Locations.ById.lobby)
+	local id = 0
+	for _, def in ipairs(Locations.List) do
+		if def.style then
+			local r = Arena.BuildLocation(def)
+			locs[def.id] = r
+			for _, cf in ipairs(r.mats) do
+				id = id + 1
+				local m = Match.new(id, cf)
+				m.loc = def.id
+				m.folder:SetAttribute("Loc", def.id)
+				table.insert(Game.matches, { m = m, loc = def.id })
+			end
+		end
+	end
+
+	-- площадки в лобби
+	local padDebounce = {}
+	for kind, touch in pairs(lobby.pads) do
+		touch.Touched:Connect(function(hit)
+			local char = hit:FindFirstAncestorOfClass("Model")
+			local player = char and Players:GetPlayerFromCharacter(char)
+			if not player then
+				return
+			end
+			local key = tostring(player.UserId) .. kind
+			if padDebounce[key] and os.clock() - padDebounce[key] < 3 then
+				return
+			end
+			padDebounce[key] = os.clock()
+			local s = Game.ps[player]
+			if not s or s.state ~= "lobby" then
+				return
+			end
+			if kind == "ranked" then
+				Game.JoinQueue(player)
+			elseif kind == "bot" then
+				send(player, { type = "PickBot" })
+			elseif kind == "tutorial" then
+				Game.StartTutorial(player)
+			end
+		end)
+	end
+
+	Leaderboards.onUpdate = Game.RefreshGlobalBoards
+	Leaderboards.Start()
+	Profiles.StartAutosave()
+
+	Players.PlayerAdded:Connect(Game.OnPlayerAdded)
+	Players.PlayerRemoving:Connect(Game.OnPlayerRemoving)
+	for _, p in ipairs(Players:GetPlayers()) do
+		task.spawn(Game.OnPlayerAdded, p)
+	end
+
+	LobbyRemote.OnServerEvent:Connect(Game.OnLobby)
+	-- нажатия в матче
+	InputRemote.OnServerEvent:Connect(function(player, kind, a, b)
+		if type(kind) ~= "string" then
+			return
+		end
+		local s = Game.ps[player]
+		if not s or not s.m or not s.w then
+			return
+		end
+		if kind == "BotLevel" and s.m.mode ~= "bot" then
+			return
+		end
+		s.m:HandleInput(s.w, kind, a, b)
+	end)
+
+	-- подбор пар и доски
+	task.spawn(function()
+		local tick = 0
+		while true do
+			task.wait(1)
+			tick = tick + 1
+			local ok, err = pcall(Game.Matchmake)
+			if not ok then
+				warn("[Game] matchmake error:", err)
+			end
+			if tick % 3 == 0 then
+				pcall(Game.RefreshLive)
+			end
+			-- просроченные вызовы
+			for target, c in pairs(Game.challenges) do
+				if os.clock() - c.t > 20 then
+					Game.challenges[target] = nil
+				end
+			end
+		end
+	end)
+end
+
+function Game.Update(dt)
+	for _, e in ipairs(Game.matches) do
+		e.m:Update(dt)
+	end
+end
+
+return Game
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="22">
+        <Properties>
+          <string name="Name">Leaderboards</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Таблицы рекордов: глобальные (OrderedDataStore — общие для всех серверов игры) и «в этом зале»
+-- (игроки на сервере). Запись — пачкой раз в 60 с (бережём лимиты DataStore), чтение топ-10 —
+-- раз в 2 минуты. Результат кладём в ReplicatedStorage.Leaderboards (атрибуты с JSON), клиенты
+-- рисуют меню, а доски в лобби обновляет сервер.
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Leaderboards = {}
+Leaderboards.boards = { rating = {}, wins = {}, pins = {} }
+Leaderboards.names = {} -- userId -> имя (кэш)
+
+local STORES = { rating = "LB_Rating_v1", wins = "LB_Wins_v1", pins = "LB_Pins_v1" }
+local FLUSH_EVERY = 60
+local READ_EVERY = 120
+local TOP = 10
+
+local stores = {}
+local offline = false
+for k, name in pairs(STORES) do
+	local ok, s = pcall(function()
+		return DataStoreService:GetOrderedDataStore(name)
+	end)
+	if ok and s then
+		stores[k] = s
+	else
+		offline = true
+	end
+end
+
+local pending = {} -- userId -> { rating, wins, pins, name }
+local known = {} -- офлайн-режим: всё, что видели на этом сервере
+
+local folder = ReplicatedStorage:FindFirstChild("Leaderboards")
+if not folder then
+	folder = Instance.new("Folder")
+	folder.Name = "Leaderboards"
+	folder.Parent = ReplicatedStorage
+end
+Leaderboards.folder = folder
+
+local function nameOf(userId)
+	local n = Leaderboards.names[userId]
+	if n then
+		return n
+	end
+	local plr = Players:GetPlayerByUserId(userId)
+	if plr then
+		n = plr.DisplayName
+	else
+		local ok, res = pcall(function()
+			return Players:GetNameFromUserIdAsync(userId)
+		end)
+		n = ok and res or ("#" .. tostring(userId))
+	end
+	Leaderboards.names[userId] = n
+	return n
+end
+
+-- После матча: запомнить новые значения игрока (уйдут в DataStore при следующем сбросе)
+function Leaderboards.Submit(player, profile)
+	local id = player.UserId
+	Leaderboards.names[id] = player.DisplayName
+	local entry = {
+		rating = math.floor(profile.rating + 0.5),
+		wins = profile.wins,
+		pins = profile.pins,
+	}
+	pending[id] = entry
+	known[id] = entry
+end
+
+local function publish()
+	for k, list in pairs(Leaderboards.boards) do
+		folder:SetAttribute(k, HttpService:JSONEncode(list))
+	end
+	folder:SetAttribute("Offline", offline)
+	folder:SetAttribute("Updated", os.time())
+	if Leaderboards.onUpdate then
+		Leaderboards.onUpdate(Leaderboards.boards)
+	end
+end
+
+-- «В этом зале»: все игроки сервера по рейтингу (обновляется сразу)
+function Leaderboards.PublishServer(entries)
+	table.sort(entries, function(a, b)
+		return a.rating > b.rating
+	end)
+	folder:SetAttribute("server", HttpService:JSONEncode(entries))
+	if Leaderboards.onServer then
+		Leaderboards.onServer(entries)
+	end
+end
+
+local function readOffline()
+	for k in pairs(Leaderboards.boards) do
+		local list = {}
+		for id, e in pairs(known) do
+			table.insert(list, { id = id, name = nameOf(id), value = e[k] })
+		end
+		table.sort(list, function(a, b)
+			return a.value > b.value
+		end)
+		while #list > TOP do
+			table.remove(list)
+		end
+		Leaderboards.boards[k] = list
+	end
+end
+
+function Leaderboards.Flush()
+	if offline then
+		return
+	end
+	local batch = pending
+	pending = {}
+	for id, e in pairs(batch) do
+		for k, s in pairs(stores) do
+			local ok, err = pcall(function()
+				s:SetAsync("u_" .. tostring(id), e[k])
+			end)
+			if not ok then
+				warn("[Leaderboards] write failed:", err)
+				pending[id] = pending[id] or e
+			end
+		end
+	end
+end
+
+function Leaderboards.Read()
+	if offline then
+		readOffline()
+		return publish()
+	end
+	for k, s in pairs(stores) do
+		local ok, pages = pcall(function()
+			return s:GetSortedAsync(false, TOP)
+		end)
+		if ok and pages then
+			local list = {}
+			for _, item in ipairs(pages:GetCurrentPage()) do
+				local id = tonumber(string.match(item.key, "%d+"))
+				if id then
+					table.insert(list, { id = id, name = nameOf(id), value = item.value })
+				end
+			end
+			Leaderboards.boards[k] = list
+		else
+			warn("[Leaderboards] read failed:", pages)
+		end
+	end
+	publish()
+end
+
+function Leaderboards.Start()
+	task.spawn(function()
+		Leaderboards.Read()
+		local lastRead, lastFlush = os.clock(), os.clock()
+		while true do
+			task.wait(5)
+			if os.clock() - lastFlush >= FLUSH_EVERY then
+				lastFlush = os.clock()
+				Leaderboards.Flush()
+			end
+			if os.clock() - lastRead >= READ_EVERY or (offline and next(known) ~= nil and os.clock() - lastRead >= 10) then
+				lastRead = os.clock()
+				Leaderboards.Read()
+			end
+		end
+	end)
+	game:BindToClose(function()
+		Leaderboards.Flush()
+	end)
+end
+
+function Leaderboards.IsOffline()
+	return offline
+end
+
+return Leaderboards
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="23">
+        <Properties>
+          <string name="Name">Main</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Точка входа сервера. Вся логика мультиплеера — в Game.lua (лобби, очередь, матчи, рейтинг),
+-- борьба на ковре — в Match.lua и его модулях.
+local RunService = game:GetService("RunService")
+
+local Game = require(script.Parent.Game)
+
+Game.Start()
+
+RunService.Heartbeat:Connect(function(dt)
+	Game.Update(dt)
+end)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -3284,6 +4963,7 @@ local BotAI = require(script.Parent.BotAI)
 local Neutral = require(script.Parent.Neutral)
 local Positions = require(script.Parent.Positions)
 local Tutorial = require(script.Parent.Tutorial)
+local SliderCtl = require(script.Parent.SliderCtl)
 
 local EventRemote = Net.Get("Event")
 
@@ -3407,6 +5087,7 @@ function Match:AddWrestler(model, player, isBot)
 		stalls = 0,
 		cd = 0,
 		holdName = nil,
+		stats = { TD = 0, E = 0, R = 0, NF = 0 },
 	}
 	self.slots[corner] = w
 	model:SetAttribute("Wrestler", true)
@@ -3439,6 +5120,13 @@ function Match:RemoveWrestler(w)
 	elseif w.model and w.model.Parent then
 		CollectionService:RemoveTag(w.model, "Wrestler")
 		w.model:SetAttribute("Wrestler", false)
+		w.model:SetAttribute("MatchId", nil)
+		w.model:SetAttribute("Hold", "")
+		w.model:SetAttribute("Grip", "")
+		local ov = w.model:FindFirstChild("Opponent")
+		if ov then
+			ov.Value = nil
+		end
 		if w.root and w.root.Parent then
 			w.root.Anchored = false
 		end
@@ -3553,13 +5241,19 @@ function Match:SetGrip(w, grip)
 	end
 end
 
-function Match:SetAction(w, name, t0, busy, lockMove, speed)
+function Match:SetAction(w, name, t0, busy, lockMove, speed, extra)
 	w.actionId = w.actionId + 1
 	w.action = name
 	w.actionT0 = t0
 	w.busyUntil = t0 + busy
 	w.lockUntil = t0 + (lockMove or 0)
-	self:Broadcast({ type = "Act", w = w.model, a = name, t0 = t0, speed = speed or 1, id = w.actionId })
+	local p = { type = "Act", w = w.model, a = name, t0 = t0, speed = speed or 1, id = w.actionId }
+	if extra then
+		for k, v in pairs(extra) do
+			p[k] = v
+		end
+	end
+	self:Broadcast(p)
 	local o = self:Other(w)
 	if o and o.bot then
 		o.bot:OnOpponentAction(name, t0)
@@ -3877,6 +5571,9 @@ function Match:Award(w, pts, what)
 		return
 	end
 	self.score[w.corner] = self.score[w.corner] + pts
+	if w.stats and w.stats[what] then
+		w.stats[what] = w.stats[what] + 1
+	end
 	self:Fx((WHAT[what] or what) .. " +" .. pts, w, "score")
 	self:Ref("Points", w, { pts = pts, what = what })
 	self:Publish(true)
@@ -3933,6 +5630,7 @@ function Match:SetState(name, st, trans)
 		end
 	end
 	self:Publish(true)
+	self:SliderReset()
 end
 
 -- Остановить схватку (свисток), потом выполнить next
@@ -4064,11 +5762,26 @@ function Match:NewMatch()
 			w.stamina = Config.Stamina.Max
 			w.stalls = 0
 			w.spam = 0
+			w.stats = { TD = 0, E = 0, R = 0, NF = 0 }
 		end
 	end
 	self:Publish(true)
 	if self.slots.A and self.slots.B then
-		self:StartNeutral()
+		if self.intro and self.intro > 0 and not self.tut then
+			-- представление борцов (карточки «VS» на клиенте), потом свисток
+			local A, B = self.slots.A, self.slots.B
+			self.state = "Stopped"
+			self:Broadcast({ type = "Intro", a = A.model, b = B.model, dur = self.intro, mode = self.mode,
+				loc = self.loc, t0 = now() })
+			local ep = self.epoch
+			self:After(now() + self.intro, function()
+				if self.epoch == ep then
+					self:StartNeutral()
+				end
+			end)
+		else
+			self:StartNeutral()
+		end
 	end
 end
 
@@ -4178,6 +5891,12 @@ function Match:EndMatch(winner, how)
 		-- в обучении матч не заканчивается (туше засчитывается как выполненный шаг)
 		return self:TutEvent("fall", winner)
 	end
+	if how == "DECISION" then
+		local o = self:Other(winner)
+		if o and self.score[winner.corner] - self.score[o.corner] >= Config.Scoring.Major then
+			how = "MAJOR"
+		end
+	end
 	self.epoch = self.epoch + 1
 	self.running = false
 	self:FinishNearFall(true)
@@ -4199,9 +5918,47 @@ function Match:EndMatch(winner, how)
 	self:Broadcast({ type = "Pos", state = "Over", o = winner.model, d = self:Other(winner).model, t0 = now() })
 	self:Ref("Winner", winner, { how = how })
 	self:Publish(true)
+	if self.onEnd then
+		-- мультиплеер: дальше решает Game (итоги, рейтинг, реванш или в лобби)
+		local cb = self.onEnd
+		task.spawn(function()
+			local ok, err = pcall(cb, self, winner, how)
+			if not ok then
+				warn("[Match] onEnd error:", err)
+			end
+		end)
+		return
+	end
 	self:After(now() + Config.Rules.NextMatchDelay, function()
 		self:NewMatch()
 	end)
+end
+
+-- Соперник ушёл / сдался посреди матча
+function Match:Forfeit(loser)
+	local winner = self:Other(loser)
+	if not winner or self.state == "Over" then
+		return
+	end
+	if self.tut then
+		self.tut = nil
+		self.folder:SetAttribute("TutStep", 0)
+	end
+	self:EndMatch(winner, "FORFEIT")
+end
+
+-- Ковёр свободен: убрать всех (бот удаляется), сбросить
+function Match:Clear()
+	for _, w in pairs(self.slots) do
+		if w then
+			self:RemoveWrestler(w)
+		end
+	end
+	self.onEnd = nil
+	self.mode = nil
+	self.intro = nil
+	self.folder:SetAttribute("Mode", "")
+	self:Publish(true)
 end
 
 function Match:StallCall(w)
@@ -4340,12 +6097,13 @@ end
 Neutral.Install(Match)
 Positions.Install(Match)
 Tutorial.Install(Match)
+SliderCtl.Install(Match)
 
 return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Neutral</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -4455,6 +6213,22 @@ function Neutral.Install(Match)
 	--------------------------------------------------------------------------------------
 	-- Проходы
 	--------------------------------------------------------------------------------------
+	-- Насколько окно защиты уже обычного (1 = полное): хендфайт, снэп, хват за запястье,
+	-- проход после финта, усталость защитника. Одна формула для суда и для кольца на кнопке.
+	function Match:DefWindowScale(w, opp, shot)
+		local scale = 1 - Config.Hands.DefenseWindowPenaltyAtMax * math.max(0, self:AdvFor(w)) / 100
+		if shot.contact < opp.snappedUntil then
+			scale = scale * (1 - Config.Hands.SnappedDefensePenalty)
+		end
+		if shot.wrist then
+			scale = scale * 0.8
+		end
+		if shot.fakeBoost then
+			scale = scale * 0.75
+		end
+		return scale * (0.6 + 0.4 * self:Eff(opp))
+	end
+
 	function Match:StartShot(w, opp, name, slot, t, opts)
 		opts = opts or {}
 		local m = Moves.Shots[name]
@@ -4492,9 +6266,13 @@ function Neutral.Install(Match)
 		w.reachPending = false
 		w.snapPending = false
 		w.lastAttempt = t
-		local id = self:SetAction(w, name, t, windup + m.shoot + 2, windup + m.shoot + 2, speed)
-		w.shot = { name = name, slot = slot, t0 = t, windup = windup, contact = contact, id = id, def = m,
+		local shot = { name = name, slot = slot, t0 = t, windup = windup, contact = contact, def = m,
 			wrist = wrist, fakeBoost = (w.fakeOpening or 0) > t }
+		-- ws — окно защиты для кольца у соперника (сужается от хендфайта, финта, его усталости)
+		local id = self:SetAction(w, name, t, windup + m.shoot + 2, windup + m.shoot + 2, speed,
+			{ ws = math.floor(self:DefWindowScale(w, opp, shot) * 100 + 0.5) / 100 })
+		shot.id = id
+		w.shot = shot
 		self:After(contact + Config.Net.ResolveGrace, function()
 			self:ResolveShot(w, id)
 		end)
@@ -4628,17 +6406,7 @@ function Neutral.Install(Match)
 		local def = opp.defense
 		if def and m.defense[def.name] then
 			local win = m.defense[def.name]
-			local scale = 1 - Config.Hands.DefenseWindowPenaltyAtMax * math.max(0, self:AdvFor(w)) / 100
-			if shot.contact < opp.snappedUntil then
-				scale = scale * (1 - Config.Hands.SnappedDefensePenalty)
-			end
-			if shot.wrist then
-				scale = scale * 0.8
-			end
-			if shot.fakeBoost then
-				scale = scale * 0.75
-			end
-			scale = scale * (0.6 + 0.4 * self:Eff(opp))
+			local scale = self:DefWindowScale(w, opp, shot)
 			local early = win.late + (win.early - win.late) * scale
 			local delta = shot.contact - def.t
 			if delta >= win.late and delta <= early then
@@ -4900,7 +6668,7 @@ return Neutral
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Positions</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -4944,6 +6712,9 @@ local LABEL = {
 	Cradle = "CRADLE", MatReturn = "MAT RETURN", Tilt = "TILT", Cut = "CUT", HipHeist = "HIP HEIST", Release = "LET GO",
 }
 Positions.Label = LABEL
+
+-- приёмы без тайминга (отпустить, отпустить снизу) — их ползунок не судит
+local JUDGE_FREE = { Release = true, Cut = true }
 
 function Positions.Install(Match)
 	--------------------------------------------------------------------------------------
@@ -5032,6 +6803,7 @@ function Positions.Install(Match)
 				w.bot:OnState(self.state, st)
 			end
 		end
+		self:SliderRebuild("both")
 		self:Publish(true)
 	end
 
@@ -5159,9 +6931,19 @@ function Positions.Install(Match)
 		end
 		w.cd = t + 0.4
 		local B = Config.Battle
-		local sway = Context.Sway(t, st.seed)
-		local oOpen = sway > B.Opening
-		local dOpen = sway < -B.Opening
+		-- ползунок тайминга: попал ли бегунок в твою зону в момент нажатия
+		local q = nil
+		if not JUDGE_FREE[a] then
+			q = self:SliderJudge(w, role, t)
+		end
+		local open = q ~= nil
+		local bonus = (q == "perfect") and Config.Slider.PerfectBonus or 1
+		if q == "perfect" then
+			w.stamina = math.min(Config.Stamina.Max, w.stamina + Config.Slider.PerfectRefund)
+			self:Fx("PERFECT", w, "timing")
+		end
+		local oOpen = (role == "o") and open
+		local dOpen = (role == "d") and open
 		local o, d = st.o, st.d
 		local ok = true
 		if role == "o" then
@@ -5171,13 +6953,13 @@ function Positions.Install(Match)
 		end
 
 		local function mv(okFlag)
-			self:Broadcast({ type = "Mv", w = w.model, a = a, ok = okFlag, t0 = t })
+			self:Broadcast({ type = "Mv", w = w.model, a = a, ok = okFlag, t0 = t, q = q or (JUDGE_FREE[a] and "free" or "miss") })
 		end
 
 		if self.state == "Leg" then
 			if a == "Chain" and role == "o" then
 				if oOpen then
-					st.m = st.m + B.Leg.Chain
+					st.m = st.m + B.Leg.Chain * bonus
 					st.kind = e.k or st.kind
 					self:Fx("→ " .. Moves.Shots[st.kind].label, w, "hand")
 					self:Publish(true)
@@ -5187,7 +6969,7 @@ function Positions.Install(Match)
 				end
 			elseif a == "Whizzer" and role == "d" then
 				if dOpen then
-					st.m = st.m - B.Leg.Whizzer
+					st.m = st.m - B.Leg.Whizzer * bonus
 					self:Fx("WHIZZER", w, "def")
 				else
 					st.m = st.m + B.Leg.WhizzerMiss
@@ -5196,7 +6978,7 @@ function Positions.Install(Match)
 			end
 		elseif self.state == "Front" then
 			if a == "SpinBehind" and role == "o" then
-				if st.m >= B.Front.SpinAuto or (st.m >= B.Front.SpinMin and oOpen) then
+				if st.m >= B.Front.SpinAuto or (st.m >= B.Front.SpinMin * (bonus > 1 and 0.85 or 1) and oOpen) then
 					mv(true)
 					return self:GoBehindTakedown(o, d)
 				end
@@ -5208,7 +6990,7 @@ function Positions.Install(Match)
 				self:Fx("LET GO", w, "info")
 				return self:Separate(d, o, 4.2)
 			elseif a == "ReShot" and role == "d" then
-				if dOpen and st.m < 0.7 then
+				if dOpen and st.m < (bonus > 1 and 0.78 or 0.7) then
 					mv(true)
 					self:Fx("RE-SHOT", w, "shot")
 					return self:StartLeg(d, o, e.k or "DoubleLeg", 0.45, st.anchor)
@@ -5216,7 +6998,7 @@ function Positions.Install(Match)
 				st.m = st.m + 0.15
 				ok = false
 			elseif a == "ClearHead" and role == "d" then
-				st.m = st.m - (dOpen and B.Front.ClearHeadOpen or B.Front.ClearHead)
+				st.m = st.m - (dOpen and B.Front.ClearHeadOpen * bonus or B.Front.ClearHead)
 			end
 		elseif self.state == "Mat" then
 			local sub = st.sub
@@ -5232,8 +7014,8 @@ function Positions.Install(Match)
 						if self.st ~= my or my.sub ~= "Base" then
 							return
 						end
-						if my.m < 0.8 then
-							my.m = math.max(0, my.m - 0.1)
+						if my.m < (dOpen and 0.9 or 0.8) then
+							my.m = math.max(0, my.m - 0.1 * bonus)
 							self:SetSub("Up", "StandUp")
 						else
 							my.m = math.min(1, my.m + 0.08)
@@ -5252,7 +7034,7 @@ function Positions.Install(Match)
 						if self.st ~= my or my.sub ~= "Base" then
 							return
 						end
-						if my.m < 0.75 then
+						if my.m < (dOpen and 0.85 or 0.75) then
 							self:SetSub("Sit", "SitOut")
 						else
 							my.m = math.min(1, my.m + 0.05)
@@ -5281,9 +7063,10 @@ function Positions.Install(Match)
 						if self.st ~= my then
 							return
 						end
-						if my.m < 0.4 then
+						local edge = dOpen and 0.1 or 0
+						if my.m < 0.4 + edge then
 							self:Escape(d, o, "GRANBY ESCAPE")
-						elseif my.m < 0.65 then
+						elseif my.m < 0.65 + edge then
 							my.m = my.m - 0.05
 							self:SetSub("Base", "GranbyCaught")
 						else
@@ -5292,16 +7075,16 @@ function Positions.Install(Match)
 					end)
 					return
 				elseif a == "HandControl" then
-					st.m = st.m - (dOpen and B.Mat.HandControlOpen or B.Mat.HandControl)
+					st.m = st.m - (dOpen and B.Mat.HandControlOpen * bonus or B.Mat.HandControl)
 				elseif a == "CutHands" and sub == "Up" then
-					if st.m < 0.45 then
+					if st.m < (dOpen and 0.6 or 0.45) then
 						mv(true)
 						return self:Escape(d, o, "CUT HANDS — ESCAPE")
 					end
 					st.m = st.m - 0.18
 					ok = false
 				elseif a == "TurnIn" and sub == "Sit" then
-					if st.m < 0.5 then
+					if st.m < (dOpen and 0.62 or 0.5) then
 						mv(true)
 						return self:Escape(d, o, "TURN IN — ESCAPE")
 					end
@@ -5332,7 +7115,7 @@ function Positions.Install(Match)
 				elseif a == "HalfNelson" and sub == "Flat" then
 					if t < (st.turnLock or 0) then
 						ok = false
-					elseif (st.m >= 0.55 and not (self:CurrentHold(d) == "BuildUp")) or st.m >= 0.8 then
+					elseif (st.m >= 0.55 and not (self:CurrentHold(d) == "BuildUp")) or st.m >= 0.8 or (oOpen and st.m >= 0.48) then
 						mv(true)
 						self:Fx("HALF NELSON", w, "shot")
 						return self:StartExposure(o, d, st.anchor, 0.45, "Half", { blend = 0.45 })
@@ -5350,7 +7133,7 @@ function Positions.Install(Match)
 					ok = false
 					self:Fx("NO CRADLE", w, "miss")
 				elseif a == "Tilt" and (sub == "Base" or sub == "Flat") then
-					if st.m >= 0.72 or t < (st.tiltUntil or 0) then
+					if st.m >= 0.72 or t < (st.tiltUntil or 0) or (oOpen and st.m >= 0.5) then
 						mv(true)
 						self:Fx("TILT", w, "shot")
 						return self:StartExposure(o, d, st.anchor, 0.34, "Tilt", { blend = 0.4 })
@@ -5358,7 +7141,7 @@ function Positions.Install(Match)
 					st.m = st.m - 0.1
 					ok = false
 				elseif a == "MatReturn" and sub == "Up" then
-					if st.m >= 0.4 then
+					if st.m >= (oOpen and 0.28 or 0.4) then
 						mv(true)
 						st.m = math.min(1, st.m + 0.2)
 						self:Fx("MAT RETURN", w, "shot")
@@ -5378,7 +7161,7 @@ function Positions.Install(Match)
 		elseif self.state == "Exposure" then
 			if a == "HipHeist" and role == "d" then
 				if dOpen then
-					st.m = st.m - B.Exposure.HipHeist
+					st.m = st.m - B.Exposure.HipHeist * bonus
 					self:Fx("HIP HEIST", w, "def")
 				else
 					st.m = st.m + 0.05
@@ -5400,6 +7183,7 @@ function Positions.Install(Match)
 		if not o or not d then
 			return
 		end
+		self:SliderUpdate(t)
 		-- действия «по удержанию» (например, CUT: держать HAND 0.5 с)
 		for _, w in ipairs({ o, d }) do
 			for slot, pressT in pairs(w.held) do
@@ -5574,7 +7358,446 @@ return Positions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="27">
+        <Properties>
+          <string name="Name">Profiles</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Профили игроков: рейтинг, победы/поражения, туше, тейкдауны и т.д.
+-- Хранятся в DataStore (ключ u_<UserId>). Пишем через UpdateAsync (так советует Roblox для
+-- ключей, которые может трогать несколько серверов) с простым «замком сессии»: пока сервер
+-- держит профиль, в нём записано, какой сервер и когда. Чужой свежий замок — ждём и пробуем
+-- ещё раз; замок старше 10 минут считаем брошенным (сервер упал).
+--
+-- В Studio без «Enable Studio Access to API Services» DataStore недоступен — тогда профили
+-- живут только в памяти (в меню будет пометка «статистика не сохраняется»).
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks"))
+
+local Profiles = {}
+Profiles.offline = false
+Profiles.byPlayer = {}
+
+local STORE_NAME = "FolkstyleProfiles_v1"
+local LOCK_STALE = 600
+local SAVE_EVERY = 120
+
+local store = nil
+do
+	local ok, s = pcall(function()
+		return DataStoreService:GetDataStore(STORE_NAME)
+	end)
+	if ok and s then
+		store = s
+	else
+		Profiles.offline = true
+	end
+end
+
+local function jobId()
+	local id = game.JobId
+	if not id or id == "" then
+		id = "studio"
+	end
+	return id
+end
+
+function Profiles.Default()
+	return {
+		v = 1,
+		rating = Ranks.Start,
+		peak = Ranks.Start,
+		wins = 0,
+		losses = 0,
+		ranked = 0, -- сыграно рейтинговых
+		pins = 0, -- победы туше
+		techs = 0, -- тех. фоллы
+		majors = 0,
+		takedowns = 0,
+		escapes = 0,
+		reversals = 0,
+		nearfalls = 0,
+		botWins = 0,
+		streak = 0,
+		bestStreak = 0,
+		xp = 0,
+		tutDone = false,
+		history = {}, -- последние 10 матчей
+	}
+end
+
+local function fill(p)
+	local d = Profiles.Default()
+	for k, v in pairs(d) do
+		if p[k] == nil then
+			p[k] = v
+		end
+	end
+	return p
+end
+
+-- Загрузка (yield). Возвращает профиль (всегда что-то вернёт).
+function Profiles.Load(player)
+	local key = "u_" .. tostring(player.UserId)
+	local data = nil
+	if store and not Profiles.offline then
+		for attempt = 1, 4 do
+			local locked = false
+			local ok, err = pcall(function()
+				store:UpdateAsync(key, function(old)
+					old = old or Profiles.Default()
+					local lock = old._lock
+					-- на последней попытке забираем замок себе (старый сервер, скорее всего, уже ушёл)
+					if attempt < 4 and lock and lock.job ~= jobId() and (os.time() - (lock.t or 0)) < LOCK_STALE then
+						locked = true
+						return nil -- не трогаем: профиль открыт на другом сервере
+					end
+					old._lock = { job = jobId(), t = os.time() }
+					data = old
+					return old
+				end)
+			end)
+			if ok and not locked then
+				break
+			end
+			if not ok then
+				warn("[Profiles] load failed:", err)
+				if RunService:IsStudio() then
+					Profiles.offline = true
+					break
+				end
+			end
+			data = nil
+			task.wait(attempt * 2)
+		end
+	end
+	local p = fill(data or Profiles.Default())
+	p._lock = nil
+	Profiles.byPlayer[player] = p
+	return p
+end
+
+function Profiles.Get(player)
+	return Profiles.byPlayer[player]
+end
+
+-- Сохранить (yield). release = снять замок (игрок уходит)
+function Profiles.Save(player, release)
+	local p = Profiles.byPlayer[player]
+	if not p or not store or Profiles.offline then
+		return
+	end
+	local key = "u_" .. tostring(player.UserId)
+	local ok, err = pcall(function()
+		store:UpdateAsync(key, function(old)
+			if old and old._lock and old._lock.job ~= jobId() and (os.time() - (old._lock.t or 0)) < LOCK_STALE then
+				return nil -- кто-то другой держит — не затираем
+			end
+			local out = {}
+			for k, v in pairs(p) do
+				out[k] = v
+			end
+			out._lock = (not release) and { job = jobId(), t = os.time() } or nil
+			return out
+		end)
+	end)
+	if not ok then
+		warn("[Profiles] save failed:", err)
+	end
+end
+
+function Profiles.Release(player)
+	Profiles.Save(player, true)
+	Profiles.byPlayer[player] = nil
+end
+
+-- Записать итог матча. opts: { win, how, ranked, bot, delta, oppName, score, stats }
+function Profiles.Record(player, opts)
+	local p = Profiles.byPlayer[player]
+	if not p then
+		return
+	end
+	local st = opts.stats or {}
+	p.takedowns = p.takedowns + (st.TD or 0)
+	p.escapes = p.escapes + (st.E or 0)
+	p.reversals = p.reversals + (st.R or 0)
+	p.nearfalls = p.nearfalls + (st.NF or 0)
+	if opts.bot then
+		if opts.win then
+			p.botWins = p.botWins + 1
+		end
+		p.xp = p.xp + (opts.win and 15 or 5)
+	elseif opts.friendly then
+		-- дружеский матч: без рейтинга и без побед в таблицах (чтобы не накручивали с другом)
+		p.xp = p.xp + (opts.win and 20 or 10)
+	else
+		if opts.win then
+			p.wins = p.wins + 1
+			p.streak = p.streak + 1
+			p.bestStreak = math.max(p.bestStreak, p.streak)
+			if opts.how == "FALL" then
+				p.pins = p.pins + 1
+			elseif opts.how == "TECH FALL" then
+				p.techs = p.techs + 1
+			elseif opts.how == "MAJOR" then
+				p.majors = p.majors + 1
+			end
+		else
+			p.losses = p.losses + 1
+			p.streak = 0
+		end
+		p.xp = p.xp + (opts.win and 40 or 15)
+		if opts.ranked then
+			p.ranked = p.ranked + 1
+			p.rating = math.max(100, p.rating + (opts.delta or 0))
+			p.peak = math.max(p.peak, p.rating)
+		end
+	end
+	table.insert(p.history, 1, {
+		opp = opts.oppName or "?",
+		win = opts.win and true or false,
+		how = opts.how or "",
+		score = opts.score or "",
+		delta = opts.delta or 0,
+		ranked = opts.ranked and true or false,
+		t = os.time(),
+	})
+	while #p.history > 10 do
+		table.remove(p.history)
+	end
+end
+
+-- Периодическое сохранение и сохранение при выключении сервера
+function Profiles.StartAutosave()
+	task.spawn(function()
+		while true do
+			task.wait(SAVE_EVERY)
+			for player in pairs(Profiles.byPlayer) do
+				if player.Parent then
+					Profiles.Save(player, false)
+				end
+			end
+		end
+	end)
+	game:BindToClose(function()
+		for player in pairs(Profiles.byPlayer) do
+			Profiles.Save(player, true)
+		end
+	end)
+end
+
+local _ = Players
+return Profiles
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="28">
+        <Properties>
+          <string name="Name">SliderCtl</string>
+          <string name="Source"><![CDATA[--!nonstrict
+-- Серверная часть ползунка тайминга: строит «спеку» под ситуацию, рассылает её через атрибут
+-- папки матча "Slider" и судит нажатия по метке времени (см. Shared/Slider.lua).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Slider = require(Shared:WaitForChild("Slider"))
+
+local SliderCtl = {}
+
+local BATTLE = { Leg = true, Front = true, Mat = true, Exposure = true }
+
+local function now()
+	return workspace:GetServerTimeNow()
+end
+
+local function rnd(a, b)
+	return a + math.random() * (b - a)
+end
+
+function SliderCtl.Install(Match)
+	-- ширина зоны роли с учётом ситуации
+	function Match:SliderWidth(role, t)
+		local C = Config.Slider
+		local st = self.st
+		local base = (C.Width[self.state] or C.Width.Leg)[role]
+		local me = (role == "o") and st.o or st.d
+		local him = (role == "o") and st.d or st.o
+		if not me or not him then
+			return base
+		end
+		local w = base
+		-- выносливость: свой газ сужает, газ соперника расширяет
+		w = w * (0.72 + 0.4 * me.stamina / 100) * (1.28 - 0.4 * him.stamina / 100)
+		-- инерция: кто ведёт по шкале
+		local lead = (role == "o") and (st.m or 0.5) or (1 - (st.m or 0.5))
+		w = w * (0.86 + 0.28 * lead)
+		-- соперник пассивен (ничего не держит)
+		if not self:CurrentHold(him) then
+			w = w * C.Passive
+		end
+		-- недавний промах
+		if (me.slMissUntil or 0) > t then
+			w = w * C.MissShrink
+		end
+		if self.tut then
+			w = w * C.Tutorial.Width
+		end
+		return math.clamp(w, C.MinW, C.MaxW)
+	end
+
+	function Match:SliderSpeed(t)
+		local C = Config.Slider
+		local st = self.st
+		local v = C.Speed[self.state] or 0.7
+		v = v * (st.slJit or 1)
+		if math.abs((st.m or 0.5) - 0.5) > 0.3 then
+			v = v + C.Climax
+		end
+		if self.running and self.clockLeft < C.LastSeconds then
+			v = v + C.LastSecondsBonus
+		end
+		if self.tut then
+			v = v * C.Tutorial.Speed
+		end
+		return v
+	end
+
+	-- дрожь от усталости (общая для полоски — по самому уставшему)
+	function Match:SliderWobble()
+		local st = self.st
+		local s = 100
+		for _, w in ipairs({ st.o, st.d }) do
+			if w then
+				s = math.min(s, w.stamina)
+			end
+		end
+		return 0.02 + 0.07 * (1 - s / 100)
+	end
+
+	-- новое место для зоны роли, не пересекаясь с зоной другой роли
+	local function placeZone(w, otherC, otherW)
+		for _ = 1, 12 do
+			local c = rnd(w * 0.5 + 0.03, 1 - w * 0.5 - 0.03)
+			if not otherC or math.abs(c - otherC) >= (w + otherW) * 0.5 + 0.06 then
+				return c
+			end
+		end
+		-- не нашли — ставим на противоположную половину
+		if otherC and otherC > 0.5 then
+			return math.max(w * 0.5 + 0.03, otherC - (w + otherW) * 0.5 - 0.06)
+		end
+		return math.min(1 - w * 0.5 - 0.03, (otherC or 0.3) + (w + otherW) * 0.5 + 0.06)
+	end
+
+	-- собрать и разослать новую спеку. relocate: nil (оставить места), "o", "d" или "both"
+	function Match:SliderRebuild(relocate)
+		local st = self.st
+		if not BATTLE[self.state] or not st.o or not st.d then
+			return
+		end
+		local C = Config.Slider
+		local t = now()
+		local f = t + C.Lead
+		local cur = st.sl
+		-- фаза непрерывна: продолжаем с того места, где бегунок окажется к моменту f
+		local p = cur and Slider.Phase(Slider.At(cur, st.slPrev, f), f) or (math.random() * 2)
+		if relocate then
+			st.slJit = 1 + rnd(-C.SpeedJitter, C.SpeedJitter)
+		end
+		local spec = { f = f, p = p, v = self:SliderSpeed(t), wb = self:SliderWobble() }
+		spec.ow = self:SliderWidth("o", t)
+		spec.dw = self:SliderWidth("d", t)
+		spec.op = math.max(0.022, spec.ow * C.PerfectFrac)
+		spec.dp = math.max(0.022, spec.dw * C.PerfectFrac)
+		local oc = cur and cur.oc or nil
+		local dc = cur and cur.dc or nil
+		if relocate == "both" or not oc or not dc then
+			oc = placeZone(spec.ow, nil, 0)
+			dc = placeZone(spec.dw, oc, spec.ow)
+		elseif relocate == "o" then
+			oc = placeZone(spec.ow, dc, spec.dw)
+		elseif relocate == "d" then
+			dc = placeZone(spec.dw, oc, spec.ow)
+		end
+		-- ширина могла вырасти — не даём зонам налезть друг на друга
+		local gap = (spec.ow + spec.dw) * 0.5 + 0.02
+		if math.abs(oc - dc) < gap then
+			if relocate == "d" then
+				dc = placeZone(spec.dw, oc, spec.ow)
+			else
+				oc = placeZone(spec.ow, dc, spec.dw)
+			end
+		end
+		spec.oc, spec.dc = oc, dc
+		if relocate then
+			st.slNextPhase = p + rnd(C.Relocate[1], C.Relocate[2]) * 2
+		end
+		-- старая спека нужна для нажатий, сделанных до f
+		if cur then
+			st.slPrev = (t < cur.f and st.slPrev) and st.slPrev or cur
+		end
+		st.sl = spec
+		st.slT = t
+		self.folder:SetAttribute("Slider", Slider.Pack(spec))
+	end
+
+	-- вход в позицию / смена под-позиции
+	function Match:SliderReset()
+		local st = self.st
+		if not BATTLE[self.state] then
+			self.folder:SetAttribute("Slider", "")
+			return
+		end
+		st.sl = nil
+		st.slPrev = nil
+		self:SliderRebuild("both")
+	end
+
+	-- каждый кадр позиции: авто-перестановка и пересчёт ширины
+	function Match:SliderUpdate(t)
+		local st = self.st
+		if not st.sl then
+			return self:SliderReset()
+		end
+		local spec = Slider.At(st.sl, st.slPrev, t)
+		if st.slNextPhase and Slider.Phase(spec, t) >= st.slNextPhase then
+			return self:SliderRebuild("both")
+		end
+		if t - (st.slT or 0) > 0.3 then
+			local C = Config.Slider
+			local ow, dw = self:SliderWidth("o", t), self:SliderWidth("d", t)
+			local v = self:SliderSpeed(t)
+			if math.abs(ow - st.sl.ow) > 0.012 or math.abs(dw - st.sl.dw) > 0.012 or math.abs(v - st.sl.v) > 0.03
+				or math.abs(self:SliderWobble() - st.sl.wb) > 0.02 then
+				self:SliderRebuild(nil)
+			else
+				st.slT = t - 0.15 -- проверим ещё раз чуть позже
+			end
+			local _ = C
+		end
+	end
+
+	-- суд нажатия: "perfect" | "good" | nil. Зона того, кто нажал, после попытки переезжает.
+	function Match:SliderJudge(w, role, t)
+		local st = self.st
+		local spec = Slider.At(st.sl, st.slPrev, t)
+		local q = Slider.Hit(spec, t, role)
+		if not q then
+			w.slMissUntil = t + Config.Slider.MissTime
+		end
+		self:SliderRebuild(role)
+		return q
+	end
+end
+
+return SliderCtl
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">Tutorial</string>
           <string name="Source"><![CDATA[--!nonstrict
@@ -5625,6 +7848,10 @@ function Tutorial.Install(Match)
 		end
 		self.folder:SetAttribute("TutStep", 0)
 		self:Broadcast({ type = "Tut", step = 0, finished = finished == true })
+		if self.onTutStop then
+			-- мультиплеер: Game вернёт игрока в лобби
+			return self.onTutStop(self, finished == true)
+		end
 		self:NewMatch()
 	end
 
@@ -5836,15 +8063,15 @@ return Tutorial
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="23">
+  <Item class="StarterPlayer" referent="30">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="24">
+    <Item class="StarterCharacterScripts" referent="31">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="25">
+      <Item class="LocalScript" referent="32">
         <Properties>
           <string name="Name">Animate</string>
           <string name="Source"><![CDATA[-- Пустой скрипт: заменяет стандартный Animate Roblox.
@@ -5853,15 +8080,15 @@ return Tutorial
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="26">
+    <Item class="StarterPlayerScripts" referent="33">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="27">
+      <Item class="Folder" referent="34">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="28">
+        <Item class="ModuleScript" referent="35">
           <Properties>
             <string name="Name">CameraRig</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -6226,7 +8453,7 @@ return CameraRig
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="29">
+        <Item class="ModuleScript" referent="36">
           <Properties>
             <string name="Name">Controller</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -6629,7 +8856,7 @@ return Controller
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="30">
+        <Item class="ModuleScript" referent="37">
           <Properties>
             <string name="Name">HUD</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -6653,6 +8880,7 @@ local Moves = require(Shared:WaitForChild("Moves"))
 local Net = require(Shared:WaitForChild("Net"))
 local Context = require(Shared:WaitForChild("Context"))
 local TutorialSteps = require(Shared:WaitForChild("TutorialSteps"))
+local Slider = require(Shared:WaitForChild("Slider"))
 
 local InputRemote = Net.Get("Input")
 
@@ -6922,7 +9150,7 @@ function HUD:UpdateTutorial()
 	self.tutStep = step
 	local s = TutorialSteps[step]
 	self.tutCard.Visible = s ~= nil
-	self.tutButton.Visible = s == nil
+	self.tutButton.Visible = false -- обучение запускается из меню лобби
 	self.tutSlot = s and s.slot or nil
 	if s then
 		self.tutStepText.Text = string.format("TUTORIAL · %d/%d", step, #TutorialSteps)
@@ -7219,7 +9447,7 @@ function HUD:BuildPosition()
 		Name = "Moment",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 0.83, 0),
-		Size = UDim2.fromOffset(380, 64),
+		Size = UDim2.fromOffset(380, 92),
 		BackgroundTransparency = 1,
 		Visible = false,
 	})
@@ -7268,6 +9496,70 @@ function HUD:BuildPosition()
 		Text = "",
 	})
 	textStroke(self.goalR, 1.2, 0.4)
+
+	-- ползунок тайминга: бегунок ходит туда-обратно; зелёная зона — твоя (золото = PERFECT),
+	-- красная — его. Тапай приём, когда бегунок в зелёном.
+	local track = frame(holder, {
+		Name = "Slider",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 62),
+		Size = UDim2.new(1, 0, 0, 22),
+		BackgroundColor3 = Color3.fromRGB(20, 20, 24),
+		BackgroundTransparency = 0.2,
+		ClipsDescendants = false,
+	})
+	corner(track, UDim.new(0, 6))
+	self.slTrack = track
+	self.slStroke = stroke(track, 2, WHITE, 0.7)
+	self.slHis = frame(track, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.75, 0.5),
+		Size = UDim2.fromScale(0.15, 0.7),
+		BackgroundColor3 = Color3.fromRGB(196, 74, 64),
+		BackgroundTransparency = 0.25,
+	})
+	corner(self.slHis, UDim.new(0, 4))
+	self.slMine = frame(track, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.25, 0.5),
+		Size = UDim2.fromScale(0.15, 0.86),
+		BackgroundColor3 = Color3.fromRGB(70, 176, 104),
+		BackgroundTransparency = 0.1,
+	})
+	corner(self.slMine, UDim.new(0, 4))
+	self.slGold = frame(self.slMine, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.3, 1),
+		BackgroundColor3 = Color3.fromRGB(236, 196, 72),
+	})
+	corner(self.slGold, UDim.new(0, 3))
+	self.slNeedle = frame(track, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(0, 4, 1, 8),
+		BackgroundColor3 = WHITE,
+		ZIndex = 3,
+	})
+	stroke(self.slNeedle, 1, BLACK, 0.2)
+	self.slArrow = text(self.slNeedle, {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0, -1),
+		Size = UDim2.fromOffset(14, 10),
+		Font = FONT2,
+		Text = "▶",
+		TextTransparency = 0.3,
+		ZIndex = 3,
+	})
+	self.slTag = text(holder, {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0, 60),
+		Size = UDim2.fromOffset(120, 16),
+		Text = "",
+		Visible = false,
+		ZIndex = 4,
+	})
+	textStroke(self.slTag, 2, 0.2)
 
 	-- подсказка «что делать» (над кнопками, у правого края)
 	self.prompt = text(self.gui, {
@@ -7451,7 +9743,7 @@ function HUD:OnEvent(ev)
 			local label = CALLOUT[ev.a]
 			if Moves.Shots[ev.a] then
 				self:Pop(self.callout, label, self:OppColor(), 0.8)
-				self:StartRing(ev.a, ev.t0, ev.speed or 1)
+				self:StartRing(ev.a, ev.t0, ev.speed or 1, ev.ws)
 				self:Coach("oppshot", "HE'S SHOOTING! PRESS {S} WHEN THE RING ON THE BUTTON TURNS GREEN", 1.6, 4, KIND_COLORS.shot)
 			elseif ev.a == "Fake" then
 				self:Pop(self.callout, "FAKE!", Color3.fromRGB(255, 230, 120), 0.6)
@@ -7460,6 +9752,9 @@ function HUD:OnEvent(ev)
 			end
 		end
 	elseif ev.type == "Mv" then
+		if mine and ev.q and ev.q ~= "free" then
+			self:SliderFeedback(ev.q)
+		end
 		if not mine and ev.w and ev.ok ~= false then
 			local label = CALLOUT[ev.a] or string.upper(ev.a)
 			self:Pop(self.callout, label, self:OppColor(), 0.8)
@@ -7482,6 +9777,27 @@ function HUD:OnEvent(ev)
 	elseif ev.type == "Pos" then
 		self.ring = nil
 	end
+end
+
+-- Отметка над бегунком после твоей попытки
+function HUD:SliderFeedback(q)
+	local tag = self.slTag
+	if not tag then
+		return
+	end
+	local col, txt = Color3.fromRGB(200, 200, 200), "MISS"
+	if q == "perfect" then
+		col, txt = Color3.fromRGB(255, 214, 90), "PERFECT"
+	elseif q == "good" then
+		col, txt = Color3.fromRGB(120, 235, 150), "GOOD"
+	else
+		self:Coach("slmiss", "MISS — TAP WHEN THE WHITE MARKER IS IN YOUR GREEN ZONE (GOLD = PERFECT)", 2.4, 3, KIND_COLORS.miss)
+	end
+	tag.Text = txt
+	tag.TextColor3 = col
+	tag.Visible = true
+	tag.Position = UDim2.new(self.slNeedle.Position.X.Scale, 0, 0, 60)
+	self.slTagUntil = os.clock() + 0.7
 end
 
 -- Объяснения к событиям сервера
@@ -7645,7 +9961,7 @@ function HUD:BuildButtons()
 end
 
 -- Кольцо тайминга: сжимается к моменту, когда нужно нажать лучшую защиту
-function HUD:StartRing(shotName, t0, speed)
+function HUD:StartRing(shotName, t0, speed, ws)
 	if not Config.ShowTimingRing then
 		return
 	end
@@ -7661,13 +9977,19 @@ function HUD:StartRing(shotName, t0, speed)
 	end
 	local contact = t0 + (m.windup + m.shoot) / math.max(speed, 0.1)
 	local win = m.defense[best]
+	-- окно сужается (хендфайт, финт, твоя усталость) — кольцо показывает реальное окно
+	ws = math.clamp(ws or 1, 0.2, 1.2)
+	local early = win.late + (win.early - win.late) * ws
 	self.ring = {
 		slot = "S",
 		t0 = t0,
 		contact = contact,
-		pFrom = contact - win.perfect[2],
+		gFrom = contact - early,
+		gTo = contact - win.late,
+		pFrom = contact - math.min(win.perfect[2], early),
 		pTo = contact - win.perfect[1],
 		name = best,
+		tight = ws < 0.8,
 	}
 	if not self.ringFrame then
 		local r = frame(self.buttonHolder, {
@@ -7703,13 +10025,17 @@ function HUD:UpdateRing(now)
 	local s = base * (1 + 1.4 * k)
 	f.Size = UDim2.fromOffset(s, s)
 	if now >= r.pFrom and now <= r.pTo then
-		self.ringStroke.Color = Color3.fromRGB(90, 255, 120)
+		self.ringStroke.Color = Color3.fromRGB(255, 220, 90) -- PERFECT
 		self.ringStroke.Thickness = 7
-	elseif now > r.pTo then
+	elseif now >= r.gFrom and now <= r.gTo then
+		self.ringStroke.Color = Color3.fromRGB(90, 235, 120) -- успеваешь
+		self.ringStroke.Thickness = 5
+	elseif now > r.gTo then
 		self.ringStroke.Color = Color3.fromRGB(255, 90, 90)
 		self.ringStroke.Thickness = 4
 	else
-		self.ringStroke.Color = WHITE
+		-- узкое окно (он выиграл руки / после финта / ты устал) — кольцо оранжевое
+		self.ringStroke.Color = r.tight and Color3.fromRGB(255, 170, 80) or WHITE
 		self.ringStroke.Thickness = 4
 	end
 end
@@ -7813,10 +10139,15 @@ function HUD:Update(dt)
 	local char, opp = self:MyModels()
 	local wrestling = f ~= nil and char ~= nil and char:GetAttribute("Wrestler") == true
 	self.buttonHolder.Visible = wrestling
+	-- маленькие кнопки: камера — в матче, уровень бота — только в тренировке с ботом
+	self.camButton.Visible = wrestling
+	self.botButton.Visible = wrestling and f:GetAttribute("Mode") == "bot"
 	self:UpdateTutorial()
 	if self.coach.Visible and os.clock() > self.coachUntil then
 		self.coach.Visible = false
 	end
+	-- тренер не должен закрывать шкалу момента
+	self.coach.Position = self.moment.Visible and UDim2.new(0.5, 0, 0.83, -112) or UDim2.fromScale(0.5, 0.71)
 	self.scoreboard.Visible = f ~= nil
 	if not wrestling then
 		self.moment.Visible = false
@@ -7933,11 +10264,40 @@ function HUD:Update(dt)
 			self.mark1.Position = UDim2.fromScale(0.5, 0.5)
 			self.mark2.Visible = false
 		end
-		-- окно: обводка шкалы и кнопок приёма загорается, когда твой момент
-		local sw = Context.Sway(now, f:GetAttribute("Seed") or 0)
-		local mySw = (role == "o") and sw or -sw
-		myOpening = mySw > Config.Battle.Opening
-		hisOpening = mySw < -Config.Battle.Opening
+		-- ползунок тайминга
+		local spec = Slider.FromFolder(f, now)
+		self.slTrack.Visible = spec ~= nil
+		if spec then
+			local his = (role == "o") and "d" or "o"
+			local mc, mw, mp = spec[role .. "c"], spec[role .. "w"], spec[role .. "p"]
+			local hc, hw = spec[his .. "c"], spec[his .. "w"]
+			self.slMine.Position = UDim2.fromScale(mc, 0.5)
+			self.slMine.Size = UDim2.fromScale(mw, 0.86)
+			self.slGold.Size = UDim2.fromScale(math.clamp(mp / math.max(mw, 0.01), 0, 1), 1)
+			self.slHis.Position = UDim2.fromScale(hc, 0.5)
+			self.slHis.Size = UDim2.fromScale(hw, 0.7)
+			local x = Slider.Pos(spec, now)
+			self.slNeedle.Position = UDim2.fromScale(x, 0.5)
+			self.slArrow.Text = (Slider.Dir(spec, now) > 0) and "▶" or "◀"
+			local q = Slider.Hit(spec, now, role)
+			myOpening = q ~= nil
+			hisOpening = Slider.Hit(spec, now, his) ~= nil
+			self.slNeedle.BackgroundColor3 = (q == "perfect") and Color3.fromRGB(255, 220, 100) or WHITE
+			if myOpening then
+				self.slStroke.Color = Color3.fromRGB(120, 255, 160)
+				self.slStroke.Transparency = 0
+			elseif hisOpening then
+				self.slStroke.Color = Color3.fromRGB(255, 110, 100)
+				self.slStroke.Transparency = 0.2
+			else
+				self.slStroke.Color = WHITE
+				self.slStroke.Transparency = 0.7
+			end
+		end
+		if self.slTagUntil and os.clock() > self.slTagUntil then
+			self.slTag.Visible = false
+			self.slTagUntil = nil
+		end
 		if myOpening then
 			self.meterStroke.Color = Color3.fromRGB(120, 255, 160)
 			self.meterStroke.Transparency = 0
@@ -8082,7 +10442,7 @@ return HUD
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="31">
+        <Item class="ModuleScript" referent="38">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -8293,7 +10653,85 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="32">
+        <Item class="ModuleScript" referent="39">
+          <Properties>
+            <string name="Name">LocationFX</string>
+            <string name="Source"><![CDATA[--!nonstrict
+-- Свет под локацию: когда камера переходит в другую локацию, плавно меняем Lighting
+-- (изменения на клиенте видны только этому игроку) и показываем название места.
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Locations = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Locations"))
+
+local LocationFX = {}
+LocationFX.__index = LocationFX
+
+function LocationFX.new(onEnter)
+	local self = setmetatable({}, LocationFX)
+	self.current = nil
+	self.onEnter = onEnter
+	self.acc = 0
+	return self
+end
+
+local function cc()
+	local c = Lighting:FindFirstChild("GymGrade")
+	if not c then
+		c = Instance.new("ColorCorrectionEffect")
+		c.Name = "GymGrade"
+		c.Parent = Lighting
+	end
+	return c
+end
+
+function LocationFX:Apply(loc, instant)
+	local L = loc.light
+	if not L then
+		return
+	end
+	local info = TweenInfo.new(instant and 0 or 0.8, Enum.EasingStyle.Sine)
+	Lighting.ClockTime = L.ClockTime
+	TweenService:Create(Lighting, info, {
+		Brightness = L.Brightness,
+		Ambient = L.Ambient,
+		OutdoorAmbient = L.OutdoorAmbient,
+		ExposureCompensation = L.Exposure,
+	}):Play()
+	TweenService:Create(cc(), info, {
+		Saturation = L.Saturation,
+		Contrast = L.Contrast,
+		TintColor = L.Tint,
+	}):Play()
+end
+
+function LocationFX:Update(dt)
+	self.acc = self.acc + dt
+	if self.acc < 0.25 then
+		return
+	end
+	self.acc = 0
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local loc = Locations.At(cam.CFrame.Position)
+	if loc and loc ~= self.current then
+		local first = self.current == nil
+		self.current = loc
+		self:Apply(loc, first)
+		if self.onEnter then
+			self.onEnter(loc, first)
+		end
+	end
+end
+
+return LocationFX
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="LocalScript" referent="40">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -8312,6 +10750,8 @@ local Input = require(script.Parent:WaitForChild("Input"))
 local Visuals = require(script.Parent:WaitForChild("Visuals"))
 local Controller = require(script.Parent:WaitForChild("Controller"))
 local CameraRig = require(script.Parent:WaitForChild("CameraRig"))
+local Menu = require(script.Parent:WaitForChild("Menu"))
+local LocationFX = require(script.Parent:WaitForChild("LocationFX"))
 
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
@@ -8322,6 +10762,16 @@ local input = Input.new(hud)
 local visuals = Visuals.new()
 local controller = Controller.new(visuals, input)
 local cameraRig = CameraRig.new(visuals, input)
+local menu = Menu.new(hud)
+local locfx = LocationFX.new(function(loc, first)
+	if not first then
+		menu:ShowPlace(loc)
+	end
+end)
+local LobbyRemote = Net.Get("Lobby")
+LobbyRemote.OnClientEvent:Connect(function(ev)
+	menu:OnLobbyEvent(ev)
+end)
 
 local InputRemote = Net.Get("Input")
 local EventRemote = Net.Get("Event")
@@ -8392,6 +10842,7 @@ EventRemote.OnClientEvent:Connect(function(ev)
 	controller:OnEvent(ev)
 	cameraRig:OnEvent(ev)
 	hud:OnEvent(ev)
+	menu:OnMatchEvent(ev)
 end)
 
 local function bindMatch(char)
@@ -8408,6 +10859,14 @@ end
 
 local function onCharacter(char)
 	controller:SetCharacter(char)
+	-- своя подсказка «вызвать на схватку» мне не нужна
+	task.spawn(function()
+		local root = char:WaitForChild("HumanoidRootPart", 10)
+		local prompt = root and root:WaitForChild("ChallengePrompt", 10)
+		if prompt then
+			prompt.Enabled = false
+		end
+	end)
 	for _, attr in ipairs({ "MatchId", "Corner", "Wrestler" }) do
 		char:GetAttributeChangedSignal(attr):Connect(function()
 			bindMatch(char)
@@ -8421,10 +10880,18 @@ if player.Character then
 	task.spawn(onCharacter, player.Character)
 end
 
+local PromptService = game:GetService("ProximityPromptService")
 RunService:BindToRenderStep("WrestleControl", Enum.RenderPriority.Input.Value + 1, function(dt)
 	refreshMode()
 	controller:Update(dt)
 	hud:Update(dt)
+	menu:Update(dt)
+	locfx:Update(dt)
+	-- «вызвать на схватку» — только в лобби
+	local m = player:GetAttribute("Mode")
+	pcall(function()
+		PromptService.Enabled = (m == "lobby" or m == "queue")
+	end)
 end)
 RunService:BindToRenderStep("WrestleVisuals", Enum.RenderPriority.Camera.Value - 1, function(dt)
 	visuals:Update(dt)
@@ -8435,7 +10902,975 @@ end)
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="33">
+        <Item class="ModuleScript" referent="41">
+          <Properties>
+            <string name="Name">Menu</string>
+            <string name="Source"><![CDATA[--!nonstrict
+-- Меню и экраны мультиплеера:
+--  * лобби: логотип, карточка игрока (ранг, рейтинг, прогресс до следующего ранга, W-L, туше),
+--    кнопки RANKED 1v1 / PRACTICE / TUTORIAL / LEADERBOARDS / WATCH LIVE;
+--  * баннер поиска соперника (таймер, отмена, «пока никого — бот?»);
+--  * выбор сложности бота, таблицы рекордов (глобальные и «в этом зале»), живые матчи;
+--  * вызов от другого игрока (принять / отклонить);
+--  * представление борцов «VS» перед матчем;
+--  * итоги: победа/поражение, как, счёт, рейтинг до/после (+повышение ранга), статистика,
+--    РЕВАНШ / В ЛОББИ;
+--  * в матче — кнопка выхода (с подтверждением, если соперник человек); у зрителя — «в лобби».
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared:WaitForChild("Net"))
+local Ranks = require(Shared:WaitForChild("Ranks"))
+local Locations = require(Shared:WaitForChild("Locations"))
+
+local Menu = {}
+Menu.__index = Menu
+
+local FONT_T = Enum.Font.GothamBlack
+local FONT_B = Enum.Font.GothamBold
+local FONT_R = Enum.Font.Gotham
+local WHITE = Color3.new(1, 1, 1)
+local PANEL = Color3.fromRGB(16, 18, 24)
+local PANEL2 = Color3.fromRGB(26, 29, 37)
+local MUTED = Color3.fromRGB(160, 164, 176)
+local GOLD = Color3.fromRGB(226, 186, 80)
+local BLUE = Color3.fromRGB(96, 150, 220)
+local GREEN = Color3.fromRGB(110, 200, 130)
+local RED = Color3.fromRGB(214, 86, 76)
+
+local HOW = {
+	FALL = "BY FALL",
+	["TECH FALL"] = "TECHNICAL FALL",
+	MAJOR = "MAJOR DECISION",
+	DECISION = "DECISION",
+	FORFEIT = "BY FORFEIT",
+	["SUDDEN VICTORY"] = "SUDDEN VICTORY",
+	["DQ (STALLING)"] = "DISQUALIFICATION",
+}
+local MODE_TITLE = { ranked = "RANKED", friendly = "FRIENDLY", bot = "PRACTICE", tutorial = "TUTORIAL" }
+
+------------------------------------------------------------------------------------------
+-- Конструкторы
+------------------------------------------------------------------------------------------
+local function new(class, parent, props)
+	local o = Instance.new(class)
+	if class == "Frame" or class == "TextLabel" or class == "TextButton" or class == "ImageLabel" or class == "ScrollingFrame" then
+		o.BorderSizePixel = 0
+	end
+	if class == "TextLabel" or class == "TextButton" then
+		o.BackgroundTransparency = 1
+		o.TextColor3 = WHITE
+		o.Font = FONT_B
+		o.TextScaled = true
+		o.Text = ""
+	end
+	for k, v in pairs(props or {}) do
+		o[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+
+local function round(o, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 10)
+	c.Parent = o
+	return c
+end
+
+local function outline(o, col, tr, th)
+	local s = Instance.new("UIStroke")
+	s.Color = col or WHITE
+	s.Transparency = tr or 0.88
+	s.Thickness = th or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = o
+	return s
+end
+
+local function maxText(o, n)
+	local c = Instance.new("UITextSizeConstraint")
+	c.MaxTextSize = n
+	c.Parent = o
+end
+
+local function panel(parent, props)
+	local f = new("Frame", parent, props)
+	f.BackgroundColor3 = props.BackgroundColor3 or PANEL
+	f.BackgroundTransparency = props.BackgroundTransparency or 0.06
+	round(f, props.radius or 14)
+	outline(f)
+	return f
+end
+
+-- Большая кнопка: цветная полоса слева, заголовок и подпись
+local function bigButton(parent, y, color, title, sub)
+	local b = new("TextButton", parent, {
+		Position = UDim2.new(0, 0, 0, y),
+		Size = UDim2.new(1, 0, 0, 58),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = PANEL2,
+		AutoButtonColor = true,
+		TextScaled = false,
+	})
+	round(b, 10)
+	outline(b, color, 0.6)
+	local bar = new("Frame", b, { Size = UDim2.new(0, 6, 1, -16), Position = UDim2.new(0, 10, 0, 8), BackgroundColor3 = color })
+	round(bar, 3)
+	local t = new("TextLabel", b, { Position = UDim2.new(0, 26, 0, 9), Size = UDim2.new(1, -40, 0, 24), Font = FONT_T,
+		Text = title, TextXAlignment = Enum.TextXAlignment.Left })
+	maxText(t, 22)
+	local s = new("TextLabel", b, { Position = UDim2.new(0, 26, 0, 34), Size = UDim2.new(1, -40, 0, 15), Font = FONT_R,
+		Text = sub, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
+	maxText(s, 14)
+	return b, t, s
+end
+
+local function smallButton(parent, props, text, color)
+	local b = new("TextButton", parent, props)
+	b.BackgroundTransparency = 0
+	b.BackgroundColor3 = color or PANEL2
+	b.AutoButtonColor = true
+	b.Font = FONT_T
+	b.Text = text
+	round(b, 8)
+	outline(b, WHITE, 0.85)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 7)
+	pad.PaddingBottom = UDim.new(0, 7)
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.Parent = b
+	return b
+end
+
+local function pill(parent, props, text, color)
+	local f = new("Frame", parent, props)
+	f.BackgroundColor3 = color
+	round(f, 999)
+	local t = new("TextLabel", f, { Size = UDim2.new(1, -14, 1, -6), Position = UDim2.new(0, 7, 0, 3), Font = FONT_T,
+		Text = text, TextColor3 = Color3.fromRGB(18, 18, 22) })
+	return f, t
+end
+
+local function fmtTime(s)
+	s = math.max(0, math.floor(s))
+	return string.format("%d:%02d", math.floor(s / 60), s % 60)
+end
+
+------------------------------------------------------------------------------------------
+function Menu.new(hud)
+	local self = setmetatable({}, Menu)
+	self.player = Players.LocalPlayer
+	self.hud = hud
+	self.remote = Net.Get("Lobby")
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "WrestleMenu"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 5
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = self.player:WaitForChild("PlayerGui")
+	self.gui = gui
+	-- масштаб под экран (телефон — меньше)
+	local scale = Instance.new("UIScale")
+	scale.Parent = gui
+	self.scale = scale
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		local vs = cam and cam.ViewportSize or Vector2.new(1280, 720)
+		scale.Scale = math.clamp(math.min(vs.Y / 780, vs.X / 1250), 0.55, 1.15)
+	end
+	rescale()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	end
+	self.menuClosed = false
+	self.toasts = {}
+	self:BuildLobby()
+	self:BuildQueue()
+	self:BuildBotPicker()
+	self:BuildBoards()
+	self:BuildLive()
+	self:BuildChallenge()
+	self:BuildIntro()
+	self:BuildResult()
+	self:BuildMatchBar()
+	self:BuildPlaceCard()
+	return self
+end
+
+function Menu:Send(...)
+	self.remote:FireServer(...)
+end
+
+function Menu:Mode()
+	return self.player:GetAttribute("Mode") or "loading"
+end
+
+------------------------------------------------------------------------------------------
+-- Лобби
+------------------------------------------------------------------------------------------
+function Menu:BuildLobby()
+	local root = new("Frame", self.gui, { Name = "Lobby", Position = UDim2.new(0, 24, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.fromOffset(350, 560), BackgroundTransparency = 1, Visible = false })
+	self.lobby = root
+	local logo = new("TextLabel", root, { Size = UDim2.new(1, 0, 0, 48), Font = FONT_T, Text = "FOLKSTYLE",
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = WHITE })
+	local ls = Instance.new("UIStroke")
+	ls.Thickness = 2
+	ls.Transparency = 0.6
+	ls.Parent = logo
+	new("TextLabel", root, { Position = UDim2.new(0, 2, 0, 48), Size = UDim2.new(1, 0, 0, 15), Font = FONT_B,
+		Text = "HIGH SCHOOL WRESTLING · 1 ON 1", TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left })
+
+	-- карточка игрока
+	local card = panel(root, { Position = UDim2.new(0, 0, 0, 74), Size = UDim2.new(1, 0, 0, 150) })
+	self.avatar = new("ImageLabel", card, { Position = UDim2.new(0, 14, 0, 14), Size = UDim2.fromOffset(64, 64),
+		BackgroundColor3 = PANEL2, Image = "" })
+	round(self.avatar, 32)
+	self.pName = new("TextLabel", card, { Position = UDim2.new(0, 90, 0, 14), Size = UDim2.new(1, -104, 0, 24), Font = FONT_T,
+		Text = self.player.DisplayName, TextXAlignment = Enum.TextXAlignment.Left })
+	maxText(self.pName, 22)
+	local tierPill, tierText = pill(card, { Position = UDim2.new(0, 90, 0, 44), Size = UDim2.fromOffset(120, 22) }, "VARSITY", GOLD)
+	self.tierPill, self.tierText = tierPill, tierText
+	self.pRating = new("TextLabel", card, { Position = UDim2.new(0, 218, 0, 40), Size = UDim2.new(1, -232, 0, 30), Font = FONT_T,
+		Text = "1000", TextXAlignment = Enum.TextXAlignment.Right })
+	-- прогресс до следующего ранга
+	local bar = new("Frame", card, { Position = UDim2.new(0, 14, 0, 90), Size = UDim2.new(1, -28, 0, 8), BackgroundColor3 = PANEL2 })
+	round(bar, 4)
+	self.tierFill = new("Frame", bar, { Size = UDim2.fromScale(0.3, 1), BackgroundColor3 = GOLD })
+	round(self.tierFill, 4)
+	self.tierNext = new("TextLabel", card, { Position = UDim2.new(0, 14, 0, 100), Size = UDim2.new(1, -28, 0, 13), Font = FONT_R,
+		TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "" })
+	-- статистика
+	self.statCells = {}
+	for i, k in ipairs({ "W-L", "PINS", "STREAK", "TD" }) do
+		local x = (i - 1) / 4
+		local v = new("TextLabel", card, { Position = UDim2.new(x, 14 - (i - 1) * 7, 0, 117), Size = UDim2.new(0.25, -10, 0, 18),
+			Font = FONT_T, Text = "0", TextXAlignment = Enum.TextXAlignment.Left })
+		new("TextLabel", card, { Position = UDim2.new(x, 14 - (i - 1) * 7, 0, 135), Size = UDim2.new(0.25, -10, 0, 10),
+			Font = FONT_B, Text = k, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
+		self.statCells[k] = v
+	end
+
+	-- кнопки
+	local y = 236
+	self.bRanked, self.bRankedT, self.bRankedS = bigButton(root, y, GOLD, "RANKED 1v1", "vs a real wrestler · win rating")
+	self.bPractice = bigButton(root, y + 66, BLUE, "PRACTICE", "vs bot · easy / medium / hard")
+	self.bTutorial = bigButton(root, y + 132, GREEN, "TUTORIAL", "learn to wrestle in 3 minutes")
+	local row = new("Frame", root, { Position = UDim2.new(0, 0, 0, y + 200), Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1 })
+	self.bBoards = smallButton(row, { Size = UDim2.new(0.5, -4, 1, 0) }, "LEADERBOARDS")
+	self.bLive = smallButton(row, { Position = UDim2.new(0.5, 4, 0, 0), Size = UDim2.new(0.5, -4, 1, 0) }, "WATCH LIVE")
+	self.offline = new("TextLabel", root, { Position = UDim2.new(0, 0, 0, y + 248), Size = UDim2.new(1, 0, 0, 28), Font = FONT_R,
+		TextWrapped = true, TextColor3 = Color3.fromRGB(230, 170, 90), Visible = false,
+		Text = "Stats are not saved: in Studio turn on Game Settings → Security → Enable Studio Access to API Services" })
+	maxText(self.offline, 12)
+	self.tip = new("TextLabel", root, { Position = UDim2.new(0, 0, 0, y + 280), Size = UDim2.new(1, 0, 0, 30), Font = FONT_R,
+		TextWrapped = true, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "Tip: step on a colored pad in the hall, or walk up to a player and press F to challenge them." })
+	maxText(self.tip, 12)
+
+	-- закрыть / открыть меню (чтобы погулять по лобби)
+	self.bClose = smallButton(root, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 8), Size = UDim2.fromOffset(34, 34) }, "×")
+	self.bOpen = smallButton(self.gui, { Position = UDim2.new(0, 16, 0, 16), Size = UDim2.fromOffset(96, 36), Visible = false }, "MENU", GOLD)
+	self.bOpen.TextColor3 = Color3.fromRGB(20, 20, 24)
+
+	self.bRanked.Activated:Connect(function()
+		if self:Mode() == "queue" then
+			self:Send("Cancel")
+		else
+			self:Send("Queue", "ranked")
+		end
+	end)
+	self.bPractice.Activated:Connect(function()
+		self:ShowModal(self.botPicker)
+	end)
+	self.bTutorial.Activated:Connect(function()
+		self:Send("Tutorial")
+	end)
+	self.bBoards.Activated:Connect(function()
+		self:ShowModal(self.boards)
+		self:FillBoards()
+	end)
+	self.bLive.Activated:Connect(function()
+		self:ShowModal(self.live)
+		self:FillLive()
+	end)
+	self.bClose.Activated:Connect(function()
+		self.menuClosed = true
+	end)
+	self.bOpen.Activated:Connect(function()
+		self.menuClosed = false
+	end)
+
+	task.spawn(function()
+		local ok, img = pcall(function()
+			return Players:GetUserThumbnailAsync(self.player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+		end)
+		if ok and img then
+			self.avatar.Image = img
+		end
+	end)
+end
+
+function Menu:RefreshProfile()
+	local p = self.player
+	local rating = p:GetAttribute("Rating") or Ranks.Start
+	local tier, _, nextTier = Ranks.Tier(rating)
+	self.tierText.Text = tier.name
+	self.tierPill.BackgroundColor3 = tier.color
+	self.tierPill.Size = UDim2.fromOffset(math.max(84, #tier.name * 10 + 24), 22)
+	self.pRating.Text = tostring(rating)
+	if nextTier then
+		local lo = (tier.min == -math.huge) and (nextTier.min - 200) or tier.min
+		local k = math.clamp((rating - lo) / math.max(nextTier.min - lo, 1), 0, 1)
+		self.tierFill.Size = UDim2.fromScale(k, 1)
+		self.tierFill.BackgroundColor3 = nextTier.color
+		self.tierNext.Text = string.format("%d to %s", nextTier.min - rating, nextTier.name)
+	else
+		self.tierFill.Size = UDim2.fromScale(1, 1)
+		self.tierFill.BackgroundColor3 = tier.color
+		self.tierNext.Text = "Top rank — defend it!"
+	end
+	local ranked = p:GetAttribute("Ranked") or 0
+	if ranked < Ranks.Placement then
+		self.tierNext.Text = string.format("Placement: %d/%d ranked matches", ranked, Ranks.Placement)
+	end
+	self.statCells["W-L"].Text = string.format("%d-%d", p:GetAttribute("Wins") or 0, p:GetAttribute("Losses") or 0)
+	self.statCells["PINS"].Text = tostring(p:GetAttribute("Pins") or 0)
+	self.statCells["STREAK"].Text = tostring(p:GetAttribute("Streak") or 0)
+	self.statCells["TD"].Text = tostring(p:GetAttribute("Takedowns") or 0)
+	self.offline.Visible = p:GetAttribute("StatsOffline") == true
+end
+
+------------------------------------------------------------------------------------------
+-- Очередь
+------------------------------------------------------------------------------------------
+function Menu:BuildQueue()
+	local q = panel(self.gui, { Name = "Queue", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14),
+		Size = UDim2.fromOffset(420, 64), Visible = false })
+	self.queue = q
+	self.qTitle = new("TextLabel", q, { Position = UDim2.new(0, 16, 0, 10), Size = UDim2.new(1, -150, 0, 22), Font = FONT_T,
+		Text = "FINDING OPPONENT", TextXAlignment = Enum.TextXAlignment.Left })
+	self.qSub = new("TextLabel", q, { Position = UDim2.new(0, 16, 0, 36), Size = UDim2.new(1, -150, 0, 15), Font = FONT_R,
+		Text = "0:00 · similar rating", TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
+	self.qCancel = smallButton(q, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(110, 38) }, "CANCEL", RED)
+	self.qCancel.Activated:Connect(function()
+		self:Send("Cancel")
+	end)
+	self.qBot = smallButton(self.gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 84), Size = UDim2.fromOffset(300, 36),
+		Visible = false }, "NO ONE AROUND? PRACTICE vs BOT", BLUE)
+	self.qBot.Activated:Connect(function()
+		self:Send("Cancel")
+		self:ShowModal(self.botPicker)
+	end)
+end
+
+------------------------------------------------------------------------------------------
+-- Модальные окна
+------------------------------------------------------------------------------------------
+function Menu:Modal(name, w, h, title)
+	local back = new("TextButton", self.gui, { Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0.45,
+		BackgroundColor3 = Color3.new(0, 0, 0), AutoButtonColor = false, Visible = false, ZIndex = 10 })
+	local p = panel(back, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(w, h), ZIndex = 11 })
+	new("TextLabel", p, { Position = UDim2.new(0, 20, 0, 16), Size = UDim2.new(1, -80, 0, 26), Font = FONT_T, Text = title,
+		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 })
+	local x = smallButton(p, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 14), Size = UDim2.fromOffset(34, 34), ZIndex = 12 }, "×")
+	x.Activated:Connect(function()
+		back.Visible = false
+	end)
+	back.Activated:Connect(function()
+		back.Visible = false
+	end)
+	return back, p
+end
+
+function Menu:ShowModal(m)
+	for _, o in ipairs({ self.botPicker, self.boards, self.live }) do
+		if o then
+			o.Visible = (o == m)
+		end
+	end
+end
+
+function Menu:BuildBotPicker()
+	local back, p = self:Modal("BotPicker", 520, 250, "PRACTICE vs BOT")
+	self.botPicker = back
+	local defs = {
+		{ 1, "EASY", "Slow shots, forgiving. Learn the timing.", GREEN },
+		{ 2, "MEDIUM", "Real reactions. Fakes and drives.", BLUE },
+		{ 3, "HARD", "Fast, punishes mistakes. Good luck.", RED },
+	}
+	for i, d in ipairs(defs) do
+		local b = new("TextButton", p, { Position = UDim2.new((i - 1) / 3, 20 - (i - 1) * 13, 0, 66), Size = UDim2.new(1 / 3, -20, 0, 160),
+			BackgroundTransparency = 0, BackgroundColor3 = PANEL2, AutoButtonColor = true, ZIndex = 12, TextScaled = false })
+		round(b, 12)
+		outline(b, d[4], 0.5, 2)
+		new("TextLabel", b, { Position = UDim2.new(0, 12, 0, 16), Size = UDim2.new(1, -24, 0, 30), Font = FONT_T, Text = d[2],
+			TextColor3 = d[4], ZIndex = 13 })
+		local t = new("TextLabel", b, { Position = UDim2.new(0, 12, 0, 56), Size = UDim2.new(1, -24, 0, 70), Font = FONT_R, Text = d[3],
+			TextWrapped = true, TextColor3 = MUTED, ZIndex = 13, TextYAlignment = Enum.TextYAlignment.Top })
+		maxText(t, 15)
+		b.Activated:Connect(function()
+			back.Visible = false
+			self:Send("Queue", "bot", d[1])
+		end)
+	end
+end
+
+function Menu:BuildBoards()
+	local back, p = self:Modal("Boards", 600, 520, "LEADERBOARDS")
+	self.boards = back
+	self.boardTab = "rating"
+	local tabs = {
+		{ "rating", "RATING" }, { "wins", "WINS" }, { "pins", "PINS" }, { "server", "THIS GYM" },
+	}
+	self.tabButtons = {}
+	for i, t in ipairs(tabs) do
+		local b = smallButton(p, { Position = UDim2.new((i - 1) / 4, 20 - (i - 1) * 10, 0, 60), Size = UDim2.new(0.25, -12, 0, 36), ZIndex = 12 }, t[2])
+		b.Activated:Connect(function()
+			self.boardTab = t[1]
+			self:FillBoards()
+		end)
+		self.tabButtons[t[1]] = b
+	end
+	self.boardRows = {}
+	for i = 1, 10 do
+		local r = new("Frame", p, { Position = UDim2.new(0, 20, 0, 106 + (i - 1) * 36), Size = UDim2.new(1, -40, 0, 32),
+			BackgroundColor3 = PANEL2, BackgroundTransparency = (i % 2 == 0) and 0.5 or 0.2, ZIndex = 12 })
+		round(r, 6)
+		local n = new("TextLabel", r, { Position = UDim2.new(0, 10, 0, 5), Size = UDim2.new(0, 34, 1, -10), Font = FONT_T,
+			Text = tostring(i), ZIndex = 13, TextColor3 = (i == 1) and GOLD or ((i == 2) and Color3.fromRGB(200, 204, 212)
+				or ((i == 3) and Color3.fromRGB(200, 140, 90) or MUTED)) })
+		local name = new("TextLabel", r, { Position = UDim2.new(0, 52, 0, 6), Size = UDim2.new(0.6, -52, 1, -12), Font = FONT_B,
+			TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 13 })
+		local val = new("TextLabel", r, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 6), Size = UDim2.new(0.4, -12, 1, -12),
+			Font = FONT_T, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 13 })
+		self.boardRows[i] = { frame = r, name = name, val = val }
+	end
+	self.boardNote = new("TextLabel", p, { Position = UDim2.new(0, 20, 1, -40), Size = UDim2.new(1, -40, 0, 16), Font = FONT_R,
+		TextColor3 = MUTED, ZIndex = 12, Text = "" })
+	maxText(self.boardNote, 13)
+end
+
+function Menu:FillBoards()
+	local folder = ReplicatedStorage:FindFirstChild("Leaderboards")
+	local tab = self.boardTab
+	for k, b in pairs(self.tabButtons) do
+		b.BackgroundColor3 = (k == tab) and Color3.fromRGB(70, 74, 88) or PANEL2
+	end
+	local list = {}
+	if folder then
+		local ok, data = pcall(function()
+			return HttpService:JSONDecode(folder:GetAttribute(tab) or "[]")
+		end)
+		if ok and type(data) == "table" then
+			list = data
+		end
+	end
+	local me = self.player.UserId
+	for i, row in ipairs(self.boardRows) do
+		local e = list[i]
+		if e then
+			row.name.Text = e.name or "?"
+			if tab == "server" then
+				row.val.Text = string.format("%s %d · %d-%d", e.tier or "", e.rating or 0, e.wins or 0, e.losses or 0)
+			else
+				row.val.Text = tostring(math.floor((e.value or 0) + 0.5))
+			end
+			row.frame.BackgroundColor3 = (e.id == me) and Color3.fromRGB(70, 60, 30) or PANEL2
+		else
+			row.name.Text = (i == 1) and "No results yet — be the first!" or ""
+			row.val.Text = ""
+			row.frame.BackgroundColor3 = PANEL2
+		end
+	end
+	if tab == "server" then
+		self.boardNote.Text = "Everyone in this server, by rating"
+	elseif folder and folder:GetAttribute("Offline") then
+		self.boardNote.Text = "Offline (Studio): showing players seen in this session"
+	else
+		self.boardNote.Text = "Global · all servers · updates every 2 minutes"
+	end
+end
+
+function Menu:BuildLive()
+	local back, p = self:Modal("Live", 560, 420, "WATCH LIVE")
+	self.live = back
+	self.liveRows = {}
+	for i = 1, 7 do
+		local r = new("Frame", p, { Position = UDim2.new(0, 20, 0, 64 + (i - 1) * 46), Size = UDim2.new(1, -40, 0, 40),
+			BackgroundColor3 = PANEL2, BackgroundTransparency = 0.2, ZIndex = 12, Visible = false })
+		round(r, 8)
+		local loc = new("TextLabel", r, { Position = UDim2.new(0, 12, 0, 4), Size = UDim2.new(0.7, -12, 0, 14), Font = FONT_B,
+			TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 13 })
+		local t = new("TextLabel", r, { Position = UDim2.new(0, 12, 0, 19), Size = UDim2.new(0.7, -12, 0, 17), Font = FONT_T,
+			TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 13 })
+		local b = smallButton(r, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(96, 30), ZIndex = 13 }, "WATCH", RED)
+		self.liveRows[i] = { frame = r, loc = loc, text = t, button = b }
+		b.Activated:Connect(function()
+			local id = self.liveRows[i].id
+			if id then
+				back.Visible = false
+				self:Send("Watch", id)
+			end
+		end)
+	end
+	self.liveEmpty = new("TextLabel", p, { Position = UDim2.new(0, 20, 0, 80), Size = UDim2.new(1, -40, 0, 20), Font = FONT_R,
+		TextColor3 = MUTED, Text = "No matches right now", ZIndex = 12 })
+end
+
+function Menu:FillLive()
+	local ok, list = pcall(function()
+		return HttpService:JSONDecode(ReplicatedStorage:GetAttribute("LiveMatches") or "[]")
+	end)
+	if not ok or type(list) ~= "table" then
+		list = {}
+	end
+	for i, row in ipairs(self.liveRows) do
+		local e = list[i]
+		row.frame.Visible = e ~= nil
+		if e then
+			row.id = e.id
+			row.loc.Text = (e.loc or "") .. ((e.mode and e.mode ~= "") and ("  ·  " .. (MODE_TITLE[e.mode] or e.mode)) or "")
+			row.text.Text = string.format("%s  %d : %d  %s", e.a or "?", e.sa or 0, e.sb or 0, e.b or "?")
+		end
+	end
+	self.liveEmpty.Visible = #list == 0
+end
+
+------------------------------------------------------------------------------------------
+-- Вызов
+------------------------------------------------------------------------------------------
+function Menu:BuildChallenge()
+	local c = panel(self.gui, { Name = "Challenge", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 140),
+		Size = UDim2.fromOffset(340, 124), Visible = false })
+	self.chal = c
+	outline(c, GOLD, 0.3, 2)
+	self.chalText = new("TextLabel", c, { Position = UDim2.new(0, 16, 0, 12), Size = UDim2.new(1, -32, 0, 22), Font = FONT_T,
+		TextXAlignment = Enum.TextXAlignment.Left })
+	self.chalSub = new("TextLabel", c, { Position = UDim2.new(0, 16, 0, 36), Size = UDim2.new(1, -32, 0, 14), Font = FONT_R,
+		TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "Friendly match · no rating" })
+	local yes = smallButton(c, { Position = UDim2.new(0, 16, 0, 62), Size = UDim2.new(0.5, -20, 0, 40) }, "ACCEPT", GREEN)
+	local no = smallButton(c, { Position = UDim2.new(0.5, 4, 0, 62), Size = UDim2.new(0.5, -20, 0, 40) }, "DECLINE")
+	self.chalBar = new("Frame", c, { Position = UDim2.new(0, 0, 1, -4), Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = GOLD })
+	yes.Activated:Connect(function()
+		if self.chalFrom then
+			self:Send("Answer", self.chalFrom, true)
+		end
+		c.Visible = false
+	end)
+	no.Activated:Connect(function()
+		if self.chalFrom then
+			self:Send("Answer", self.chalFrom, false)
+		end
+		c.Visible = false
+	end)
+end
+
+------------------------------------------------------------------------------------------
+-- Представление «VS»
+------------------------------------------------------------------------------------------
+function Menu:BuildIntro()
+	local f = new("Frame", self.gui, { Name = "Intro", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 20 })
+	self.intro = f
+	self.introTop = new("TextLabel", f, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.16, 0), Size = UDim2.fromOffset(700, 22),
+		Font = FONT_B, TextColor3 = GOLD, ZIndex = 21 })
+	self.introVS = new("TextLabel", f, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.4), Size = UDim2.fromOffset(120, 70),
+		Font = FONT_T, Text = "VS", ZIndex = 22 })
+	local s = Instance.new("UIStroke")
+	s.Thickness = 3
+	s.Transparency = 0.3
+	s.Parent = self.introVS
+	local function card(side)
+		local c = panel(f, { AnchorPoint = Vector2.new(side < 0 and 1 or 0, 0.5), Position = UDim2.new(0.5, side * 70, 0.4, 0),
+			Size = UDim2.fromOffset(330, 150), ZIndex = 21 })
+		local stripe = new("Frame", c, { Size = UDim2.new(0, 8, 1, 0), Position = side < 0 and UDim2.new(1, -8, 0, 0) or UDim2.new(0, 0, 0, 0),
+			BackgroundColor3 = side < 0 and Color3.fromRGB(176, 40, 46) or Color3.fromRGB(46, 84, 170), ZIndex = 22 })
+		local align = side < 0 and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left
+		local name = new("TextLabel", c, { Position = UDim2.new(0, 24, 0, 18), Size = UDim2.new(1, -48, 0, 32), Font = FONT_T, TextXAlignment = align, ZIndex = 22 })
+		local tier = new("TextLabel", c, { Position = UDim2.new(0, 24, 0, 58), Size = UDim2.new(1, -48, 0, 20), Font = FONT_T, TextXAlignment = align, ZIndex = 22 })
+		local rec = new("TextLabel", c, { Position = UDim2.new(0, 24, 0, 86), Size = UDim2.new(1, -48, 0, 16), Font = FONT_B, TextColor3 = MUTED,
+			TextXAlignment = align, ZIndex = 22 })
+		local corner = new("TextLabel", c, { Position = UDim2.new(0, 24, 0, 112), Size = UDim2.new(1, -48, 0, 14), Font = FONT_B,
+			TextColor3 = side < 0 and Color3.fromRGB(230, 110, 110) or Color3.fromRGB(120, 160, 240), TextXAlignment = align, ZIndex = 22,
+			Text = side < 0 and "RED ANKLET" or "GREEN ANKLET" })
+		local _ = stripe
+		return { frame = c, name = name, tier = tier, rec = rec, corner = corner, side = side }
+	end
+	self.cardA = card(-1)
+	self.cardB = card(1)
+end
+
+local function fillCard(card, model)
+	local plr = model and Players:GetPlayerFromCharacter(model)
+	if plr then
+		local r = plr:GetAttribute("Rating") or Ranks.Start
+		local t = Ranks.Tier(r)
+		card.name.Text = plr.DisplayName
+		card.tier.Text = Ranks.Label(r)
+		card.tier.TextColor3 = t.color
+		card.rec.Text = string.format("%d-%d  ·  %d pins", plr:GetAttribute("Wins") or 0, plr:GetAttribute("Losses") or 0, plr:GetAttribute("Pins") or 0)
+	else
+		card.name.Text = model and (model:GetAttribute("DisplayName") or "SPARRING BOT") or "?"
+		card.tier.Text = "SPARRING PARTNER"
+		card.tier.TextColor3 = MUTED
+		card.rec.Text = "practice"
+	end
+end
+
+function Menu:ShowIntro(ev)
+	local char = self.player.Character
+	if not char or (ev.a ~= char and ev.b ~= char) then
+		return
+	end
+	local loc = ev.loc and Locations.ById[ev.loc]
+	self.introTop.Text = (MODE_TITLE[ev.mode] or "MATCH") .. "  ·  " .. (loc and loc.title or "")
+	fillCard(self.cardA, ev.a)
+	fillCard(self.cardB, ev.b)
+	local f = self.intro
+	f.Visible = true
+	for _, c in ipairs({ self.cardA, self.cardB }) do
+		local fin = UDim2.new(0.5, c.side * 70, 0.4, 0)
+		c.frame.Position = UDim2.new(0.5 + c.side * 0.5, c.side * 70, 0.4, 0)
+		TweenService:Create(c.frame, TweenInfo.new(0.45, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = fin }):Play()
+	end
+	self.introVS.TextTransparency = 1
+	TweenService:Create(self.introVS, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.35), { TextTransparency = 0 }):Play()
+	local token = {}
+	self.introToken = token
+	task.delay(math.max(1.2, (ev.dur or 3) - 0.3), function()
+		if self.introToken == token then
+			f.Visible = false
+		end
+	end)
+end
+
+------------------------------------------------------------------------------------------
+-- Итоги
+------------------------------------------------------------------------------------------
+function Menu:BuildResult()
+	local back = new("Frame", self.gui, { Name = "Result", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.5, Visible = false, ZIndex = 30 })
+	self.result = back
+	local p = panel(back, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(560, 430), ZIndex = 31 })
+	self.rPanel = p
+	self.rTitle = new("TextLabel", p, { Position = UDim2.new(0, 0, 0, 22), Size = UDim2.new(1, 0, 0, 54), Font = FONT_T, ZIndex = 32 })
+	self.rHow = new("TextLabel", p, { Position = UDim2.new(0, 0, 0, 80), Size = UDim2.new(1, 0, 0, 20), Font = FONT_B, TextColor3 = MUTED, ZIndex = 32 })
+	self.rScore = new("TextLabel", p, { Position = UDim2.new(0, 0, 0, 108), Size = UDim2.new(1, 0, 0, 40), Font = FONT_T, ZIndex = 32 })
+	self.rOpp = new("TextLabel", p, { Position = UDim2.new(0, 0, 0, 150), Size = UDim2.new(1, 0, 0, 16), Font = FONT_R, TextColor3 = MUTED, ZIndex = 32 })
+	-- рейтинг
+	local rb = new("Frame", p, { Position = UDim2.new(0, 30, 0, 180), Size = UDim2.new(1, -60, 0, 70), BackgroundColor3 = PANEL2, ZIndex = 32 })
+	round(rb, 10)
+	self.rRatingBox = rb
+	self.rRating = new("TextLabel", rb, { Position = UDim2.new(0, 16, 0, 10), Size = UDim2.new(0.6, -16, 0, 30), Font = FONT_T,
+		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 33 })
+	self.rDelta = new("TextLabel", rb, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 10), Size = UDim2.new(0.4, -16, 0, 30),
+		Font = FONT_T, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 33 })
+	self.rTier = new("TextLabel", rb, { Position = UDim2.new(0, 16, 0, 44), Size = UDim2.new(1, -32, 0, 16), Font = FONT_B,
+		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 33 })
+	-- статистика
+	self.rStats = {}
+	for i, k in ipairs({ { "TD", "TAKEDOWNS" }, { "E", "ESCAPES" }, { "R", "REVERSALS" }, { "NF", "NEAR FALLS" } }) do
+		local x = (i - 1) / 4
+		local v = new("TextLabel", p, { Position = UDim2.new(x, 30 - (i - 1) * 15, 0, 264), Size = UDim2.new(0.25, -15, 0, 28), Font = FONT_T, ZIndex = 32 })
+		new("TextLabel", p, { Position = UDim2.new(x, 30 - (i - 1) * 15, 0, 294), Size = UDim2.new(0.25, -15, 0, 12), Font = FONT_B,
+			TextColor3 = MUTED, Text = k[2], ZIndex = 32 })
+		self.rStats[k[1]] = v
+	end
+	self.rRematch = smallButton(p, { Position = UDim2.new(0, 30, 1, -88), Size = UDim2.new(0.5, -36, 0, 48), ZIndex = 32 }, "REMATCH", GOLD)
+	self.rRematch.TextColor3 = Color3.fromRGB(20, 20, 24)
+	self.rLobby = smallButton(p, { Position = UDim2.new(0.5, 6, 1, -88), Size = UDim2.new(0.5, -36, 0, 48), ZIndex = 32 }, "LOBBY")
+	self.rNote = new("TextLabel", p, { Position = UDim2.new(0, 30, 1, -32), Size = UDim2.new(1, -60, 0, 14), Font = FONT_R, TextColor3 = MUTED, ZIndex = 32 })
+	self.rBar = new("Frame", p, { Position = UDim2.new(0, 0, 1, -4), Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = GOLD, ZIndex = 33 })
+	self.rRematch.Activated:Connect(function()
+		self:Send("Rematch")
+		self.rRematch.Text = "WAITING..."
+	end)
+	self.rLobby.Activated:Connect(function()
+		self.result.Visible = false
+		self:Send("Lobby")
+	end)
+end
+
+function Menu:ShowResult(ev)
+	self.intro.Visible = false
+	local win = ev.win
+	self.rTitle.Text = win and "VICTORY" or "DEFEAT"
+	self.rTitle.TextColor3 = win and GOLD or Color3.fromRGB(200, 120, 110)
+	self.rHow.Text = (HOW[ev.how] or ev.how or "") .. "  ·  " .. (MODE_TITLE[ev.mode] or "")
+	self.rScore.Text = string.format("%d  –  %d", ev.score and ev.score.me or 0, ev.score and ev.score.him or 0)
+	self.rOpp.Text = "vs " .. (ev.opp or "?")
+	if ev.ranked then
+		self.rRatingBox.Visible = true
+		local d = ev.delta or 0
+		self.rDelta.Text = (d >= 0 and "+" or "") .. tostring(d)
+		self.rDelta.TextColor3 = d >= 0 and GREEN or RED
+		local t = Ranks.Tier(ev.rating)
+		local txt = t.name
+		if ev.promoted then
+			txt = "PROMOTED TO " .. t.name .. "!"
+		elseif ev.demoted then
+			txt = "Dropped to " .. t.name
+		end
+		self.rTier.Text = txt .. ((ev.streak or 0) >= 2 and ("   ·   " .. ev.streak .. " WIN STREAK") or "")
+		self.rTier.TextColor3 = t.color
+		-- рейтинг «докручивается» до нового значения
+		local from, to = ev.oldRating or ev.rating, ev.rating
+		local t0 = os.clock()
+		task.spawn(function()
+			while os.clock() - t0 < 1.2 and self.result.Visible do
+				local k = (os.clock() - t0) / 1.2
+				k = 1 - (1 - k) ^ 3
+				self.rRating.Text = "RATING " .. tostring(math.floor(from + (to - from) * k + 0.5))
+				task.wait()
+			end
+			self.rRating.Text = "RATING " .. tostring(to)
+		end)
+		self.rRating.Text = "RATING " .. tostring(from)
+	else
+		self.rRatingBox.Visible = ev.mode ~= "tutorial"
+		self.rRating.Text = (ev.mode == "bot") and "PRACTICE" or "FRIENDLY"
+		self.rDelta.Text = "+" .. tostring(ev.mode == "bot" and (win and 15 or 5) or (win and 20 or 10)) .. " XP"
+		self.rDelta.TextColor3 = GREEN
+		self.rTier.Text = "No rating change"
+		self.rTier.TextColor3 = MUTED
+	end
+	local st = ev.stats or {}
+	for k, v in pairs(self.rStats) do
+		v.Text = tostring(st[k] or 0)
+	end
+	self.rRematch.Text = "REMATCH"
+	self.rRematch.Visible = ev.canRematch ~= false
+	self.rNote.Text = ""
+	self.result.Visible = true
+	self.rPanel.Size = UDim2.fromOffset(520, 400)
+	TweenService:Create(self.rPanel, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(560, 430) }):Play()
+	self.rEnd = os.clock() + (ev.time or 12)
+	self.rDur = ev.time or 12
+end
+
+------------------------------------------------------------------------------------------
+-- В матче: выйти; у зрителя: в лобби
+------------------------------------------------------------------------------------------
+function Menu:BuildMatchBar()
+	self.bLeave = smallButton(self.gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 86), Size = UDim2.fromOffset(104, 32),
+		Visible = false }, "LEAVE")
+	local back, p = self:Modal("LeaveConfirm", 420, 190, "LEAVE THE MATCH?")
+	self.leaveConfirm = back
+	new("TextLabel", p, { Position = UDim2.new(0, 20, 0, 56), Size = UDim2.new(1, -40, 0, 40), Font = FONT_R, TextWrapped = true,
+		TextColor3 = MUTED, Text = "Your opponent wins by forfeit. In ranked it counts as a loss.", ZIndex = 12 })
+	local yes = smallButton(p, { Position = UDim2.new(0, 20, 1, -64), Size = UDim2.new(0.5, -26, 0, 44), ZIndex = 12 }, "LEAVE", RED)
+	local no = smallButton(p, { Position = UDim2.new(0.5, 6, 1, -64), Size = UDim2.new(0.5, -26, 0, 44), ZIndex = 12 }, "STAY")
+	yes.Activated:Connect(function()
+		back.Visible = false
+		self:Send("Leave")
+	end)
+	no.Activated:Connect(function()
+		back.Visible = false
+	end)
+	self.bLeave.Activated:Connect(function()
+		local f = self.hud and self.hud.folder
+		local mode = f and f:GetAttribute("Mode") or ""
+		if mode == "ranked" or mode == "friendly" then
+			back.Visible = true
+		else
+			self:Send("Leave")
+		end
+	end)
+	self.spec = panel(self.gui, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -16), Size = UDim2.fromOffset(360, 54), Visible = false })
+	new("TextLabel", self.spec, { Position = UDim2.new(0, 16, 0, 10), Size = UDim2.new(0.5, 0, 0, 20), Font = FONT_T, Text = "● WATCHING",
+		TextColor3 = RED, TextXAlignment = Enum.TextXAlignment.Left })
+	new("TextLabel", self.spec, { Position = UDim2.new(0, 16, 0, 32), Size = UDim2.new(0.5, 0, 0, 13), Font = FONT_R, Text = "live from the stands",
+		TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
+	local b = smallButton(self.spec, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(150, 36) }, "BACK TO LOBBY")
+	b.Activated:Connect(function()
+		self:Send("Lobby")
+	end)
+end
+
+-- Название места при входе в локацию
+function Menu:BuildPlaceCard()
+	local f = new("Frame", self.gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromOffset(700, 80),
+		BackgroundTransparency = 1, Visible = false })
+	self.place = f
+	self.placeTitle = new("TextLabel", f, { Size = UDim2.new(1, 0, 0, 50), Font = FONT_T, TextTransparency = 1 })
+	local s = Instance.new("UIStroke")
+	s.Thickness = 2
+	s.Transparency = 0.5
+	s.Parent = self.placeTitle
+	self.placeSub = new("TextLabel", f, { Position = UDim2.new(0, 0, 0, 54), Size = UDim2.new(1, 0, 0, 18), Font = FONT_B, TextColor3 = GOLD, TextTransparency = 1 })
+end
+
+function Menu:ShowPlace(loc)
+	if loc.id == "lobby" then
+		return
+	end
+	self.place.Visible = true
+	self.placeTitle.Text = loc.title
+	self.placeSub.Text = string.upper(loc.subtitle or "")
+	for _, o in ipairs({ self.placeTitle, self.placeSub }) do
+		o.TextTransparency = 1
+		TweenService:Create(o, TweenInfo.new(0.5), { TextTransparency = 0 }):Play()
+	end
+	local token = {}
+	self.placeToken = token
+	task.delay(2.2, function()
+		if self.placeToken ~= token then
+			return
+		end
+		for _, o in ipairs({ self.placeTitle, self.placeSub }) do
+			TweenService:Create(o, TweenInfo.new(0.6), { TextTransparency = 1 }):Play()
+		end
+	end)
+end
+
+------------------------------------------------------------------------------------------
+-- Всплывающие сообщения
+------------------------------------------------------------------------------------------
+function Menu:Toast(text)
+	local t = panel(self.gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 132 + #self.toasts * 44),
+		Size = UDim2.fromOffset(440, 38), ZIndex = 40 })
+	local l = new("TextLabel", t, { Position = UDim2.new(0, 14, 0, 9), Size = UDim2.new(1, -28, 1, -18), Font = FONT_B, Text = text, ZIndex = 41 })
+	local _ = l
+	table.insert(self.toasts, t)
+	task.delay(3.2, function()
+		local i = table.find(self.toasts, t)
+		if i then
+			table.remove(self.toasts, i)
+		end
+		t:Destroy()
+		for k, o in ipairs(self.toasts) do
+			o.Position = UDim2.new(0.5, 0, 0, 132 + (k - 1) * 44)
+		end
+	end)
+end
+
+------------------------------------------------------------------------------------------
+-- События от сервера
+------------------------------------------------------------------------------------------
+function Menu:OnLobbyEvent(ev)
+	if type(ev) ~= "table" then
+		return
+	end
+	if ev.type == "Toast" then
+		self:Toast(ev.text or "")
+	elseif ev.type == "Queue" then
+		self.qOn = ev.on
+		self.qT0 = ev.t0 or Net.Now()
+		self.qBot.Visible = ev.on and ev.long == true
+	elseif ev.type == "PickBot" then
+		self.menuClosed = false
+		self:ShowModal(self.botPicker)
+	elseif ev.type == "OpenMenu" then
+		self.menuClosed = false
+		self.result.Visible = false
+	elseif ev.type == "Result" then
+		self:ShowResult(ev)
+	elseif ev.type == "RematchAsk" then
+		self.rNote.Text = (ev.name or "Opponent") .. " wants a rematch!"
+	elseif ev.type == "OppLeft" then
+		self.rRematch.Visible = false
+		self.rNote.Text = (ev.name or "Opponent") .. " left the mat"
+	elseif ev.type == "Rematch" then
+		self.result.Visible = false
+	elseif ev.type == "Challenge" then
+		self.chalFrom = ev.from
+		self.chalText.Text = (ev.name or "?") .. " challenges you!"
+		self.chalSub.Text = Ranks.Label(ev.rating or Ranks.Start) .. "  ·  friendly match, no rating"
+		self.chal.Visible = true
+		self.chalT0 = os.clock()
+	elseif ev.type == "State" then
+		if ev.state ~= "match" then
+			self.intro.Visible = false
+		end
+		if ev.state == "lobby" then
+			self.result.Visible = false
+		end
+	end
+end
+
+-- События матча (общий канал Event): нужно только представление
+function Menu:OnMatchEvent(ev)
+	if ev.type == "Intro" then
+		self:ShowIntro(ev)
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- Каждый кадр
+------------------------------------------------------------------------------------------
+function Menu:Update(dt)
+	local mode = self:Mode()
+	local inLobby = (mode == "lobby" or mode == "queue")
+	local modalOpen = self.botPicker.Visible or self.boards.Visible or self.live.Visible
+	self.lobby.Visible = inLobby and not self.menuClosed
+	self.bOpen.Visible = inLobby and self.menuClosed
+	if self.lobby.Visible then
+		self:RefreshProfile()
+	end
+	-- очередь
+	local queued = (mode == "queue") and self.qOn
+	self.queue.Visible = queued == true
+	if queued then
+		local secs = Net.Now() - (self.qT0 or Net.Now())
+		local dots = string.rep(".", math.floor(os.clock() * 2) % 4)
+		self.qTitle.Text = "FINDING OPPONENT" .. dots
+		local range = 150 + 25 * secs
+		self.qSub.Text = string.format("%s  ·  rating ±%d", fmtTime(secs), math.floor(range))
+		self.bRankedT.Text = "SEARCHING... " .. fmtTime(secs)
+		self.bRankedS.Text = "tap to cancel"
+	else
+		self.qBot.Visible = false
+		self.bRankedT.Text = "RANKED 1v1"
+		self.bRankedS.Text = "vs a real wrestler · win rating"
+	end
+	-- матч / зритель
+	local inMatch = (mode == "match")
+	self.bLeave.Visible = inMatch and not self.result.Visible
+	self.spec.Visible = (mode == "spectate")
+	if not inLobby and modalOpen then
+		self:ShowModal(nil)
+	end
+	-- вызов: 15 с
+	if self.chal.Visible then
+		local k = 1 - (os.clock() - (self.chalT0 or 0)) / 15
+		self.chalBar.Size = UDim2.new(math.clamp(k, 0, 1), 0, 0, 4)
+		if k <= 0 or not inLobby then
+			self.chal.Visible = false
+		end
+	end
+	-- итоги: полоска времени
+	if self.result.Visible and self.rEnd then
+		local k = (self.rEnd - os.clock()) / math.max(self.rDur or 12, 1)
+		self.rBar.Size = UDim2.new(math.clamp(k, 0, 1), 0, 0, 4)
+	end
+	-- живые матчи обновляем, пока окно открыто
+	if self.live.Visible then
+		self.liveAcc = (self.liveAcc or 0) + dt
+		if self.liveAcc > 1 then
+			self.liveAcc = 0
+			self:FillLive()
+		end
+	end
+	if self.boards.Visible then
+		self.boardAcc = (self.boardAcc or 0) + dt
+		if self.boardAcc > 2 then
+			self.boardAcc = 0
+			self:FillBoards()
+		end
+	end
+end
+
+return Menu
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="42">
           <Properties>
             <string name="Name">Referee</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -8952,7 +12387,7 @@ return Referee
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="34">
+        <Item class="ModuleScript" referent="43">
           <Properties>
             <string name="Name">Visuals</string>
             <string name="Source"><![CDATA[--!nonstrict
@@ -8978,6 +12413,7 @@ local Anims = require(Shared:WaitForChild("Anims"))
 local Animator = require(Shared:WaitForChild("Animator"))
 local Stances = require(Shared:WaitForChild("Stances"))
 local Context = require(Shared:WaitForChild("Context"))
+local Slider = require(Shared:WaitForChild("Slider"))
 local Net = require(Shared:WaitForChild("Net"))
 
 local Referee = require(script.Parent:WaitForChild("Referee"))
@@ -9016,15 +12452,20 @@ function Visuals.new()
 		self.sounds[k] = s
 	end
 	self.referee = Referee.new(self)
-	for _, m in ipairs(CollectionService:GetTagged("Wrestler")) do
-		self:Add(m)
+	-- тела: борцы на коврах (тег Wrestler) и игроки в лобби/на трибунах (тег Body)
+	for _, tag in ipairs({ "Wrestler", "Body" }) do
+		for _, m in ipairs(CollectionService:GetTagged(tag)) do
+			self:Add(m)
+		end
+		CollectionService:GetInstanceAddedSignal(tag):Connect(function(m)
+			self:Add(m)
+		end)
+		CollectionService:GetInstanceRemovedSignal(tag):Connect(function(m)
+			if not CollectionService:HasTag(m, "Wrestler") and not CollectionService:HasTag(m, "Body") then
+				self:Remove(m)
+			end
+		end)
 	end
-	CollectionService:GetInstanceAddedSignal("Wrestler"):Connect(function(m)
-		self:Add(m)
-	end)
-	CollectionService:GetInstanceRemovedSignal("Wrestler"):Connect(function(m)
-		self:Remove(m)
-	end)
 	return self
 end
 
@@ -9063,11 +12504,13 @@ local function palette(model)
 	local C = Config.Colors
 	local corner = model:GetAttribute("Corner") or "A"
 	local skin = C.Skin[model:GetAttribute("Skin") or 1] or C.Skin[1]
+	local onMat = model:GetAttribute("Wrestler") == true
 	return {
 		Skin = skin,
-		Singlet = corner == "A" and C.SingletA or C.SingletB,
-		Trim = corner == "A" and C.TrimA or C.TrimB,
-		Anklet = corner == "A" and C.AnkleA or C.AnkleB,
+		-- вне ковра — в тёмной разминочной форме, на ковре — синглет своего угла
+		Singlet = (not onMat) and C.Warmup or (corner == "A" and C.SingletA or C.SingletB),
+		Trim = (not onMat) and C.WarmupTrim or (corner == "A" and C.TrimA or C.TrimB),
+		Anklet = (not onMat) and C.Warmup or (corner == "A" and C.AnkleA or C.AnkleB),
 		Shoe = C.Shoe,
 		Headgear = C.Headgear,
 		Eye = Color3.fromRGB(20, 20, 20),
@@ -9128,6 +12571,7 @@ function Visuals:Add(model)
 	end
 	recolor()
 	model:GetAttributeChangedSignal("Corner"):Connect(recolor)
+	model:GetAttributeChangedSignal("Wrestler"):Connect(recolor)
 	model:GetAttributeChangedSignal("Skin"):Connect(recolor)
 	model.AncestryChanged:Connect(function()
 		if not model:IsDescendantOf(workspace) then
@@ -9432,8 +12876,27 @@ local function AT(part, x, y, z, fb)
 end
 
 -- Процедурная базовая поза в стойке
+-- поза вне ковра: стоит прямо, руки свободно, при ходьбе машет руками
+local function lobbyPose(e, rootCF, now)
+	local b = Pose.Copy(Stances.P.Raised)
+	local lv = rootCF:VectorToObjectSpace(e.vel)
+	local fwd = -lv.Z
+	local speed = e.vel.Magnitude
+	local k = math.clamp(speed / 16, 0, 1)
+	local sw = math.sin(now * (5 + speed * 0.35) + e.phase)
+	b.hip = b.hip + V(0, -k * 0.06 + math.abs(sw) * k * 0.05, 0)
+	b.hipRot = b.hipRot + V(math.clamp(fwd, -16, 16) * 0.5, 0, 0)
+	b.chest = b.chest + V(k * 4 + math.sin(now * 1.6 + e.phase) * 0.8, sw * k * 6, 0)
+	b.handL = b.handL + V(0, 0.05 * k, sw * 0.55 * k)
+	b.handR = b.handR + V(0, 0.05 * k, -sw * 0.55 * k)
+	return b
+end
+
 function Visuals:BuildBase(e, rootCF, oppE, now)
 	local model = e.model
+	if model:GetAttribute("Wrestler") ~= true then
+		return lobbyPose(e, rootCF, now), false
+	end
 	local hold = model:GetAttribute("Hold") or ""
 	if hold == "SprawlHold" then
 		return Pose.Copy(Anims.Poses.SprawlFull), true
@@ -9632,7 +13095,7 @@ function Visuals:Update(dt)
 					sub = v.sub,
 					kind = (f and f:GetAttribute("Kind") ~= "" and f:GetAttribute("Kind")) or v.kind,
 					m = e.m,
-					sway = f and Context.Sway(now, f:GetAttribute("Seed") or 0) or 0,
+					sway = f and Slider.Lean(Slider.FromFolder(f, now), now) or 0,
 					hold = e.model:GetAttribute("Hold") or "",
 				}
 			end

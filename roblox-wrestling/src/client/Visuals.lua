@@ -60,15 +60,20 @@ function Visuals.new()
 		self.sounds[k] = s
 	end
 	self.referee = Referee.new(self)
-	for _, m in ipairs(CollectionService:GetTagged("Wrestler")) do
-		self:Add(m)
+	-- тела: борцы на коврах (тег Wrestler) и игроки в лобби/на трибунах (тег Body)
+	for _, tag in ipairs({ "Wrestler", "Body" }) do
+		for _, m in ipairs(CollectionService:GetTagged(tag)) do
+			self:Add(m)
+		end
+		CollectionService:GetInstanceAddedSignal(tag):Connect(function(m)
+			self:Add(m)
+		end)
+		CollectionService:GetInstanceRemovedSignal(tag):Connect(function(m)
+			if not CollectionService:HasTag(m, "Wrestler") and not CollectionService:HasTag(m, "Body") then
+				self:Remove(m)
+			end
+		end)
 	end
-	CollectionService:GetInstanceAddedSignal("Wrestler"):Connect(function(m)
-		self:Add(m)
-	end)
-	CollectionService:GetInstanceRemovedSignal("Wrestler"):Connect(function(m)
-		self:Remove(m)
-	end)
 	return self
 end
 
@@ -107,11 +112,13 @@ local function palette(model)
 	local C = Config.Colors
 	local corner = model:GetAttribute("Corner") or "A"
 	local skin = C.Skin[model:GetAttribute("Skin") or 1] or C.Skin[1]
+	local onMat = model:GetAttribute("Wrestler") == true
 	return {
 		Skin = skin,
-		Singlet = corner == "A" and C.SingletA or C.SingletB,
-		Trim = corner == "A" and C.TrimA or C.TrimB,
-		Anklet = corner == "A" and C.AnkleA or C.AnkleB,
+		-- вне ковра — в тёмной разминочной форме, на ковре — синглет своего угла
+		Singlet = (not onMat) and C.Warmup or (corner == "A" and C.SingletA or C.SingletB),
+		Trim = (not onMat) and C.WarmupTrim or (corner == "A" and C.TrimA or C.TrimB),
+		Anklet = (not onMat) and C.Warmup or (corner == "A" and C.AnkleA or C.AnkleB),
 		Shoe = C.Shoe,
 		Headgear = C.Headgear,
 		Eye = Color3.fromRGB(20, 20, 20),
@@ -172,6 +179,7 @@ function Visuals:Add(model)
 	end
 	recolor()
 	model:GetAttributeChangedSignal("Corner"):Connect(recolor)
+	model:GetAttributeChangedSignal("Wrestler"):Connect(recolor)
 	model:GetAttributeChangedSignal("Skin"):Connect(recolor)
 	model.AncestryChanged:Connect(function()
 		if not model:IsDescendantOf(workspace) then
@@ -476,8 +484,27 @@ local function AT(part, x, y, z, fb)
 end
 
 -- Процедурная базовая поза в стойке
+-- поза вне ковра: стоит прямо, руки свободно, при ходьбе машет руками
+local function lobbyPose(e, rootCF, now)
+	local b = Pose.Copy(Stances.P.Raised)
+	local lv = rootCF:VectorToObjectSpace(e.vel)
+	local fwd = -lv.Z
+	local speed = e.vel.Magnitude
+	local k = math.clamp(speed / 16, 0, 1)
+	local sw = math.sin(now * (5 + speed * 0.35) + e.phase)
+	b.hip = b.hip + V(0, -k * 0.06 + math.abs(sw) * k * 0.05, 0)
+	b.hipRot = b.hipRot + V(math.clamp(fwd, -16, 16) * 0.5, 0, 0)
+	b.chest = b.chest + V(k * 4 + math.sin(now * 1.6 + e.phase) * 0.8, sw * k * 6, 0)
+	b.handL = b.handL + V(0, 0.05 * k, sw * 0.55 * k)
+	b.handR = b.handR + V(0, 0.05 * k, -sw * 0.55 * k)
+	return b
+end
+
 function Visuals:BuildBase(e, rootCF, oppE, now)
 	local model = e.model
+	if model:GetAttribute("Wrestler") ~= true then
+		return lobbyPose(e, rootCF, now), false
+	end
 	local hold = model:GetAttribute("Hold") or ""
 	if hold == "SprawlHold" then
 		return Pose.Copy(Anims.Poses.SprawlFull), true

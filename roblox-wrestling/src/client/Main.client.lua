@@ -14,6 +14,8 @@ local Input = require(script.Parent:WaitForChild("Input"))
 local Visuals = require(script.Parent:WaitForChild("Visuals"))
 local Controller = require(script.Parent:WaitForChild("Controller"))
 local CameraRig = require(script.Parent:WaitForChild("CameraRig"))
+local Menu = require(script.Parent:WaitForChild("Menu"))
+local LocationFX = require(script.Parent:WaitForChild("LocationFX"))
 
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
@@ -24,6 +26,16 @@ local input = Input.new(hud)
 local visuals = Visuals.new()
 local controller = Controller.new(visuals, input)
 local cameraRig = CameraRig.new(visuals, input)
+local menu = Menu.new(hud)
+local locfx = LocationFX.new(function(loc, first)
+	if not first then
+		menu:ShowPlace(loc)
+	end
+end)
+local LobbyRemote = Net.Get("Lobby")
+LobbyRemote.OnClientEvent:Connect(function(ev)
+	menu:OnLobbyEvent(ev)
+end)
 
 local InputRemote = Net.Get("Input")
 local EventRemote = Net.Get("Event")
@@ -94,6 +106,7 @@ EventRemote.OnClientEvent:Connect(function(ev)
 	controller:OnEvent(ev)
 	cameraRig:OnEvent(ev)
 	hud:OnEvent(ev)
+	menu:OnMatchEvent(ev)
 end)
 
 local function bindMatch(char)
@@ -110,6 +123,14 @@ end
 
 local function onCharacter(char)
 	controller:SetCharacter(char)
+	-- своя подсказка «вызвать на схватку» мне не нужна
+	task.spawn(function()
+		local root = char:WaitForChild("HumanoidRootPart", 10)
+		local prompt = root and root:WaitForChild("ChallengePrompt", 10)
+		if prompt then
+			prompt.Enabled = false
+		end
+	end)
 	for _, attr in ipairs({ "MatchId", "Corner", "Wrestler" }) do
 		char:GetAttributeChangedSignal(attr):Connect(function()
 			bindMatch(char)
@@ -123,10 +144,18 @@ if player.Character then
 	task.spawn(onCharacter, player.Character)
 end
 
+local PromptService = game:GetService("ProximityPromptService")
 RunService:BindToRenderStep("WrestleControl", Enum.RenderPriority.Input.Value + 1, function(dt)
 	refreshMode()
 	controller:Update(dt)
 	hud:Update(dt)
+	menu:Update(dt)
+	locfx:Update(dt)
+	-- «вызвать на схватку» — только в лобби
+	local m = player:GetAttribute("Mode")
+	pcall(function()
+		PromptService.Enabled = (m == "lobby" or m == "queue")
+	end)
 end)
 RunService:BindToRenderStep("WrestleVisuals", Enum.RenderPriority.Camera.Value - 1, function(dt)
 	visuals:Update(dt)

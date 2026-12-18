@@ -74,6 +74,7 @@ Config.Scoring = {
 	NearFallMax = 4,
 	FallSeconds = 2, -- обе лопатки прижаты 2 с = туше (fall), схватка окончена
 	TechFall = 15, -- разница 15 очков = техническое преимущество
+	Major = 8, -- победа с разницей 8–14 = major decision
 	ResetDelay = 1.6, -- пауза после остановки до рестарта
 }
 
@@ -203,6 +204,8 @@ Config.Sounds = {
 
 Config.Colors = {
 	Skin = { Color3.fromRGB(234, 192, 160), Color3.fromRGB(198, 145, 105), Color3.fromRGB(141, 95, 66), Color3.fromRGB(92, 62, 45) },
+	Warmup = Color3.fromRGB(52, 56, 66), -- разминочная форма вне ковра
+	WarmupTrim = Color3.fromRGB(180, 180, 186),
 	SingletA = Color3.fromRGB(150, 22, 36), -- бордовый
 	SingletB = Color3.fromRGB(24, 52, 120), -- синий
 	TrimA = Color3.fromRGB(240, 240, 240),

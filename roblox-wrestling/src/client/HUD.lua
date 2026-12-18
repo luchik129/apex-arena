@@ -289,7 +289,7 @@ function HUD:UpdateTutorial()
 	self.tutStep = step
 	local s = TutorialSteps[step]
 	self.tutCard.Visible = s ~= nil
-	self.tutButton.Visible = s == nil
+	self.tutButton.Visible = false -- обучение запускается из меню лобби
 	self.tutSlot = s and s.slot or nil
 	if s then
 		self.tutStepText.Text = string.format("TUTORIAL · %d/%d", step, #TutorialSteps)
@@ -1278,6 +1278,9 @@ function HUD:Update(dt)
 	local char, opp = self:MyModels()
 	local wrestling = f ~= nil and char ~= nil and char:GetAttribute("Wrestler") == true
 	self.buttonHolder.Visible = wrestling
+	-- маленькие кнопки: камера — в матче, уровень бота — только в тренировке с ботом
+	self.camButton.Visible = wrestling
+	self.botButton.Visible = wrestling and f:GetAttribute("Mode") == "bot"
 	self:UpdateTutorial()
 	if self.coach.Visible and os.clock() > self.coachUntil then
 		self.coach.Visible = false

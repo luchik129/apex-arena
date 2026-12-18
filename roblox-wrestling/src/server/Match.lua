@@ -151,6 +151,7 @@ function Match:AddWrestler(model, player, isBot)
 		stalls = 0,
 		cd = 0,
 		holdName = nil,
+		stats = { TD = 0, E = 0, R = 0, NF = 0 },
 	}
 	self.slots[corner] = w
 	model:SetAttribute("Wrestler", true)
@@ -183,6 +184,13 @@ function Match:RemoveWrestler(w)
 	elseif w.model and w.model.Parent then
 		CollectionService:RemoveTag(w.model, "Wrestler")
 		w.model:SetAttribute("Wrestler", false)
+		w.model:SetAttribute("MatchId", nil)
+		w.model:SetAttribute("Hold", "")
+		w.model:SetAttribute("Grip", "")
+		local ov = w.model:FindFirstChild("Opponent")
+		if ov then
+			ov.Value = nil
+		end
 		if w.root and w.root.Parent then
 			w.root.Anchored = false
 		end
@@ -627,6 +635,9 @@ function Match:Award(w, pts, what)
 		return
 	end
 	self.score[w.corner] = self.score[w.corner] + pts
+	if w.stats and w.stats[what] then
+		w.stats[what] = w.stats[what] + 1
+	end
 	self:Fx((WHAT[what] or what) .. " +" .. pts, w, "score")
 	self:Ref("Points", w, { pts = pts, what = what })
 	self:Publish(true)
@@ -815,11 +826,26 @@ function Match:NewMatch()
 			w.stamina = Config.Stamina.Max
 			w.stalls = 0
 			w.spam = 0
+			w.stats = { TD = 0, E = 0, R = 0, NF = 0 }
 		end
 	end
 	self:Publish(true)
 	if self.slots.A and self.slots.B then
-		self:StartNeutral()
+		if self.intro and self.intro > 0 and not self.tut then
+			-- представление борцов (карточки «VS» на клиенте), потом свисток
+			local A, B = self.slots.A, self.slots.B
+			self.state = "Stopped"
+			self:Broadcast({ type = "Intro", a = A.model, b = B.model, dur = self.intro, mode = self.mode,
+				loc = self.loc, t0 = now() })
+			local ep = self.epoch
+			self:After(now() + self.intro, function()
+				if self.epoch == ep then
+					self:StartNeutral()
+				end
+			end)
+		else
+			self:StartNeutral()
+		end
 	end
 end
 
@@ -929,6 +955,12 @@ function Match:EndMatch(winner, how)
 		-- в обучении матч не заканчивается (туше засчитывается как выполненный шаг)
 		return self:TutEvent("fall", winner)
 	end
+	if how == "DECISION" then
+		local o = self:Other(winner)
+		if o and self.score[winner.corner] - self.score[o.corner] >= Config.Scoring.Major then
+			how = "MAJOR"
+		end
+	end
 	self.epoch = self.epoch + 1
 	self.running = false
 	self:FinishNearFall(true)
@@ -950,9 +982,47 @@ function Match:EndMatch(winner, how)
 	self:Broadcast({ type = "Pos", state = "Over", o = winner.model, d = self:Other(winner).model, t0 = now() })
 	self:Ref("Winner", winner, { how = how })
 	self:Publish(true)
+	if self.onEnd then
+		-- мультиплеер: дальше решает Game (итоги, рейтинг, реванш или в лобби)
+		local cb = self.onEnd
+		task.spawn(function()
+			local ok, err = pcall(cb, self, winner, how)
+			if not ok then
+				warn("[Match] onEnd error:", err)
+			end
+		end)
+		return
+	end
 	self:After(now() + Config.Rules.NextMatchDelay, function()
 		self:NewMatch()
 	end)
+end
+
+-- Соперник ушёл / сдался посреди матча
+function Match:Forfeit(loser)
+	local winner = self:Other(loser)
+	if not winner or self.state == "Over" then
+		return
+	end
+	if self.tut then
+		self.tut = nil
+		self.folder:SetAttribute("TutStep", 0)
+	end
+	self:EndMatch(winner, "FORFEIT")
+end
+
+-- Ковёр свободен: убрать всех (бот удаляется), сбросить
+function Match:Clear()
+	for _, w in pairs(self.slots) do
+		if w then
+			self:RemoveWrestler(w)
+		end
+	end
+	self.onEnd = nil
+	self.mode = nil
+	self.intro = nil
+	self.folder:SetAttribute("Mode", "")
+	self:Publish(true)
 end
 
 function Match:StallCall(w)
